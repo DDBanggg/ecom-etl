@@ -1,0 +1,22 @@
+# Bỏ qua dữ liệu thô và file xử lý
+data/
+*.csv
+*.parquet
+
+# Bỏ qua khóa bảo mật GCP (Cực kỳ quan trọng)
+credentials/
+*.json
+.env
+
+# Bỏ qua file rác hệ thống và Python
+__pycache__/
+*.pyc
+.DS_Store
+
+# Bỏ qua dữ liệu local của Airflow, dbt và Spark
+logs/
+dbt_project/target/
+dbt_project/dbt_packages/
+metastore_db/
+derby.log
+
