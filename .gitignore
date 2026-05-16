@@ -20,3 +20,6 @@ dbt_project/dbt_packages/
 metastore_db/
 derby.log
 
+venv/
+
+scripts/checkpoints/*.txt
