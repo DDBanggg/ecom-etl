@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: silver_user_events
+    description: Cleaned user event facts deduplicated by event_id.
+    columns:
+      - name: event_id
+        tests:
+          - not_null
+          - unique
+      - name: event_time
+        tests:
+          - not_null
+      - name: event_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['view', 'cart', 'purchase']
+      - name: product_id
+        tests:
+          - not_null
+      - name: user_id
+        tests:
+          - not_null
+
+  - name: silver_inventory_changes
+    description: Inventory CDC change log preserving stock before/after values.
+    columns:
+      - name: product_id
+        tests:
+          - not_null
+      - name: debezium_op
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['c', 'u', 'd', 'r']
+
+  - name: silver_products_inventory_current
+    description: Latest known inventory state per product from products_inventory CDC.
+    columns:
+      - name: product_id
+        tests:
+          - not_null
+          - unique
+      - name: stock_quantity
+        tests:
+          - not_null

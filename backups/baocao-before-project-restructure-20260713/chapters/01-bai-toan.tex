@@ -1,0 +1,43 @@
+\chapter{Bài toán cần giải quyết}
+
+\section{Một tình huống thương mại điện tử}
+
+Giả sử lúc 10:00 một khách hàng xem sản phẩm, lúc 10:02 thêm sản phẩm vào giỏ và lúc 10:05 hoàn tất mua hàng. Hệ thống bán hàng cần ghi nhận giao dịch ngay lập tức, trừ tồn kho và phản hồi cho khách. Cuối ngày, người quản lý lại cần biết tổng doanh thu, số lượt mua và tỷ lệ khách đi từ xem đến mua.
+
+Hai nhu cầu này khác nhau. Cơ sở dữ liệu giao dịch được thiết kế để đọc/ghi từng bản ghi nhanh. Báo cáo phân tích lại cần quét nhiều bản ghi, nối dữ liệu và tổng hợp theo ngày hoặc sản phẩm. Vì vậy, dữ liệu nên được sao chép sang một hệ thống phân tích riêng thay vì để dashboard truy vấn trực tiếp hệ thống bán hàng.
+
+\result{\textbf{Diễn giải ngắn:} Đồ án xây một ``tuyến vận chuyển'' dữ liệu từ nơi phát sinh giao dịch đến nơi người quản lý xem báo cáo. Tuyến này phải không làm cản trở cửa hàng, không đánh mất lịch sử và có thể phát hiện dữ liệu sai.}
+
+\section{Vấn đề của cách sao chép đơn giản}
+
+Một giải pháp ban đầu là định kỳ sao chép toàn bộ bảng PostgreSQL. Cách này dễ hiểu nhưng có ba hạn chế:
+
+\begin{itemize}
+    \item Bảng càng lớn thì mỗi lần quét càng tốn thời gian và tài nguyên, dù chỉ có ít dòng thay đổi.
+    \item Một giá trị bị cập nhật có thể ghi đè giá trị cũ, làm mất lịch sử cần cho việc kiểm tra.
+    \item Các bước sao chép, làm sạch và tính chỉ số nếu chạy thủ công sẽ khó biết bước nào thất bại và nên chạy lại từ đâu.
+\end{itemize}
+
+Do đó, câu hỏi trung tâm là: \textit{Làm thế nào chuyển liên tục các thay đổi dữ liệu giao dịch thành dữ liệu phân tích có thể tin cậy, kiểm thử và truy vết?}
+
+\section{Mục tiêu}
+
+Đồ án đặt ra năm mục tiêu:
+
+\begin{enumerate}
+    \item Thu nhận thay đổi mới mà không quét lại toàn bộ bảng nguồn.
+    \item Giữ bản sao thô để có thể kiểm tra nguồn gốc và tái xử lý.
+    \item Làm sạch, khử trùng lặp và chuyển dữ liệu thành các chỉ số nghiệp vụ.
+    \item Tự động hóa thứ tự chạy, trạng thái, log và cơ chế chạy lại.
+    \item Cung cấp dashboard doanh thu, funnel, sản phẩm và tồn kho.
+\end{enumerate}
+
+\section{Phạm vi và tuyên bố không thuộc phạm vi}
+
+Đây là POC chạy trên máy cá nhân 16 GB RAM kết hợp Google Cloud. Đồ án tập trung vào tính đúng đắn của kiến trúc và đường đi end-to-end. Mẫu smoke test nhỏ được chọn để có thể đối chiếu thủ công từng bản ghi.
+
+Đồ án \textbf{không} tuyên bố đã đạt thông lượng sản xuất, độ trễ cam kết theo SLA, khả năng chịu sự cố đa vùng hoặc chi phí tối ưu ở quy mô doanh nghiệp. Những nội dung này cần một kế hoạch benchmark và hạ tầng riêng.
+
+\section{Cách đọc báo cáo}
+
+Chương 2 giải thích các khái niệm DE tối thiểu trước khi nêu tên công cụ. Chương 3 chuyển mục tiêu thành yêu cầu có thể kiểm tra. Chương 4 trình bày thiết kế và hành trình của một sự kiện. Chương 5 mô tả phần hiện thực. Chương 6 đưa ra bằng chứng và giải thích ý nghĩa kết quả. Chương 7 tách rõ đóng góp, giới hạn và hướng phát triển.

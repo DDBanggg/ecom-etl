@@ -1,0 +1,43 @@
+\chapter{Kết luận và hướng phát triển}
+
+\section{Kết quả đạt được}
+
+Đồ án đạt ba kết quả chính:
+
+\begin{enumerate}
+    \item \textbf{Thu nhận thay đổi:} thay đổi từ hai bảng PostgreSQL được Debezium thu nhận, truyền qua Kafka và Spark ghi thành Bronze Parquet có metadata truy vết.
+    \item \textbf{Biến đổi có kiểm thử:} dbt tạo 3 staging, 3 Silver, 5 Gold model và thực thi 42 phép kiểm thử trên cả DuckDB và BigQuery.
+    \item \textbf{Điều phối và trực quan hóa end-to-end:} hai DAG Airflow hoàn thành toàn bộ task; năm bảng Gold cung cấp dữ liệu cho bốn trang Looker Studio.
+\end{enumerate}
+
+Kết quả thực nghiệm xác nhận tính đúng chức năng của luồng đã xây dựng trên mẫu nhỏ. Giá trị của kiến trúc nằm ở việc tách dữ liệu thô, dữ liệu nhất quán và dữ liệu nghiệp vụ; mỗi ranh giới có metadata hoặc phép kiểm tra tương ứng.
+
+\section{Hạn chế}
+
+\begin{itemize}
+    \item Mẫu kiểm thử chỉ có 5 dòng, chưa đại diện cho phân bố và tải của tập dữ liệu đầy đủ.
+    \item Chưa benchmark throughput, event-time latency, p95/p99, backpressure hoặc chi phí theo quy mô.
+    \item Kafka chạy một node, không kiểm chứng replication và broker failover.
+    \item DELETE/tombstone đã có hướng xử lý ở staging nhưng chưa được kiểm thử end-to-end đầy đủ.
+    \item Chưa có schema registry, data contract bắt buộc ở ingest và dead-letter queue (DLQ).
+    \item Chưa có pipeline CI/CD và chưa quản lý hạ tầng bằng IaC.
+    \item Upload Bronze lên GCS hiện là một task Airflow hữu hạn, chưa phải luồng cloud liên tục.
+    \item Lịch production, SMTP, retention và cảnh báo ngoài hệ thống chưa được kích hoạt.
+\end{itemize}
+
+\section{Hướng phát triển}
+
+Các bước tiếp theo được sắp xếp theo thứ tự ưu tiên:
+
+\begin{enumerate}
+    \item Mở rộng tập phát lại với dữ liệu lớn hơn và nhiều trường hợp biên.
+    \item Benchmark throughput, latency p50/p95/p99, tài nguyên và chi phí ở từng tầng.
+    \item Thử nghiệm crash/chạy lại tại các điểm trước và sau commit, upload và dbt materialization.
+    \item Bổ sung schema registry, data contract, kiểm thử schema evolution và DLQ.
+    \item Theo dõi Kafka lag, freshness, số bản ghi lỗi, thời gian task và chi phí BigQuery.
+    \item Xây dựng CI/CD cho kiểm tra mã, dbt và triển khai DAG.
+    \item Dùng Terraform hoặc công cụ IaC tương đương để quản lý GCS, BigQuery và IAM.
+    \item Sau khi dữ liệu và vận hành ổn định, xây feature table, feature store hoặc pipeline học máy.
+\end{enumerate}
+
+Liên hệ với AI chỉ là hướng mở rộng: các mô hình Silver/Gold và lineage hiện có cung cấp nền tảng dữ liệu, nhưng đồ án chưa triển khai feature store, point-in-time join hoặc huấn luyện mô hình.

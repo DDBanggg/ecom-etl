@@ -1,0 +1,10 @@
+\chapter*{Tóm tắt}
+\addcontentsline{toc}{chapter}{Tóm tắt}
+
+Một website thương mại điện tử cần hai loại hệ thống dữ liệu khác nhau. Hệ thống giao dịch phải ghi đơn hàng nhanh và chính xác; hệ thống phân tích phải trả lời các câu hỏi như doanh thu hôm nay là bao nhiêu, khách hàng rời bỏ ở bước nào và sản phẩm nào sắp hết hàng. Nếu truy vấn phân tích trực tiếp trên cơ sở dữ liệu giao dịch, hai loại công việc có thể cạnh tranh tài nguyên và dữ liệu lịch sử thay đổi khó được bảo toàn.
+
+Đồ án xây dựng một đường ống dữ liệu (data pipeline) gần thời gian thực để đưa thay đổi từ PostgreSQL đến dashboard. Debezium đọc nhật ký giao dịch thay vì quét lại toàn bộ bảng; Kafka làm bộ đệm sự kiện; Spark Structured Streaming ghi bản sao thô ở tầng Bronze; Google Cloud Storage và BigQuery lưu trữ, truy vấn dữ liệu; dbt làm sạch và tạo chỉ số ở các tầng Silver, Gold; Airflow điều phối toàn bộ quy trình; Looker Studio trình bày kết quả.
+
+Điểm cần chứng minh của đồ án không phải là số lượng công cụ, mà là ba thuộc tính: (1) thay đổi ở nguồn đi được tới đầu ra; (2) dữ liệu có thể truy vết và chạy lại; (3) các quy tắc chất lượng được kiểm tra tự động. Thử nghiệm end-to-end ngày 13/07/2026 ghi nhận 5 bản ghi Bronze hợp lệ, 11/11 mô hình dbt và 42/42 phép kiểm thử thành công trên cả môi trường cục bộ và BigQuery; hai DAG Airflow hoàn thành toàn bộ tác vụ. Đây là kiểm chứng chức năng ở quy mô proof of concept (POC), chưa phải benchmark hiệu năng sản xuất.
+
+\noindent\textbf{Từ khóa:} Data Engineering, ETL, Change Data Capture, streaming, Medallion, dbt, Airflow, BigQuery.

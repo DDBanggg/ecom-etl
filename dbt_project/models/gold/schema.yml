@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: gold_daily_events
+    description: Daily event activity and user/session/product coverage.
+    columns:
+      - name: event_date
+        tests:
+          - not_null
+          - unique
+      - name: total_events
+        tests:
+          - not_null
+
+  - name: gold_daily_revenue
+    description: Daily purchase and revenue metrics.
+    columns:
+      - name: revenue_date
+        tests:
+          - not_null
+          - unique
+      - name: gross_revenue
+        tests:
+          - not_null
+
+  - name: gold_product_performance
+    description: Product-level event, revenue, and funnel performance.
+    columns:
+      - name: product_id
+        tests:
+          - not_null
+          - unique
+
+  - name: gold_funnel_daily
+    description: Session-level funnel metrics by day.
+    columns:
+      - name: event_date
+        tests:
+          - not_null
+          - unique
+
+  - name: gold_inventory_daily
+    description: Daily inventory change metrics from CDC update events.
+    columns:
+      - name: inventory_date
+        tests:
+          - not_null
+          - unique

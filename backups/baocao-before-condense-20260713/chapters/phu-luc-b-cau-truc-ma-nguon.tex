@@ -1,0 +1,45 @@
+\chapter{Cấu trúc mã nguồn}
+
+\begin{lstlisting}
+ecom-etl/
+  connectors/debezium_connector/
+  database/init_scripts/
+  dags/
+    local_bronze_to_dbt_dag.py
+    gcp_bronze_to_bigquery_dbt_dag.py
+  dbt_project/
+    macros/
+    models/staging/
+    models/silver/
+    models/gold/
+  spark_jobs/
+    bronze_streaming.py
+    validate_bronze.py
+    inspect_bronze.py
+  scripts/
+  docs/images/
+  baocao/
+\end{lstlisting}
+
+\begin{longtable}{p{3.3cm}p{5.7cm}p{4.8cm}}
+\caption{Ánh xạ thành phần kiến trúc đến mã nguồn}\label{tab:source-map}\\
+\toprule
+\textbf{Khối} & \textbf{Tệp/thư mục chính} & \textbf{Trách nhiệm} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Khối} & \textbf{Tệp/thư mục chính} & \textbf{Trách nhiệm} \\
+\midrule
+\endhead
+PostgreSQL & \path{database/init_scripts/01_init_schema.sql} & Tạo bảng, replica identity và publication. \\
+Simulator & \path{scripts/data_simulator.py} & Đọc CSV, ghi giao dịch, cập nhật checkpoint. \\
+Debezium & \path{connectors/debezium_connector/} & Cấu hình CDC hai bảng nguồn. \\
+Spark Bronze & \path{spark_jobs/bronze_streaming.py} & Đọc Kafka, tách metadata, ghi Parquet. \\
+Bronze validation & \path{spark_jobs/validate_bronze.py} & Kiểm tra schema, operation, JSON, offset. \\
+dbt & \path{dbt_project/models/} & Staging, Silver, Gold và kiểm thử schema. \\
+Airflow & \path{dags/} & DAG local và GCP. \\
+Vận hành & \path{scripts/} & Upload, BigQuery, dbt, monitor, guardrail. \\
+Bằng chứng & \path{docs/images/} & Ảnh DAG và dashboard. \\
+Báo cáo & \path{baocao/} & Source LaTeX, bibliography và chương. \\
+\bottomrule
+\end{longtable}

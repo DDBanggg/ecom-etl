@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: stg_bronze_cdc_events
+    description: Normalized Bronze CDC envelope metadata with raw before/after payloads preserved.
+    columns:
+      - name: kafka_topic
+        tests:
+          - not_null
+      - name: kafka_partition
+        tests:
+          - not_null
+      - name: kafka_offset
+        tests:
+          - not_null
+      - name: raw_value
+        tests:
+          - not_null
+      - name: debezium_op
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['c', 'u', 'd', 'r']
+      - name: source_table
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['user_events', 'products_inventory']
+
+  - name: stg_user_events
+    description: Parsed CDC after payload for user_events.
+    columns:
+      - name: event_id
+        tests:
+          - not_null
+      - name: event_time
+        tests:
+          - not_null
+      - name: event_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['view', 'cart', 'purchase']
+      - name: product_id
+        tests:
+          - not_null
+      - name: user_id
+        tests:
+          - not_null
+
+  - name: stg_products_inventory_events
+    description: Parsed CDC before/after payloads for products_inventory.
+    columns:
+      - name: product_id
+        tests:
+          - not_null
+      - name: debezium_op
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['c', 'u', 'd', 'r']

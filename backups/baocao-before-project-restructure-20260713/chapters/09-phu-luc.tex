@@ -1,0 +1,80 @@
+\appendix
+\chapter{Hướng dẫn tái lập kiểm chứng}
+
+\section{Khởi động tầng CDC}
+
+\begin{lstlisting}
+docker compose --profile ingest up -d
+curl http://localhost:8083/connectors
+\end{lstlisting}
+
+\section{Chạy và kiểm tra Bronze cục bộ}
+
+\begin{lstlisting}
+TRIGGER=availableNow STARTING_OFFSETS=latest \
+  scripts/run_bronze_streaming.sh
+scripts/validate_bronze.sh
+scripts/inspect_bronze.sh
+\end{lstlisting}
+
+\section{Chạy dbt}
+
+\begin{lstlisting}
+scripts/run_local_dbt.sh
+scripts/run_bigquery_dbt.sh
+scripts/validate_bigquery_warehouse.sh
+\end{lstlisting}
+
+\section{Khởi động Airflow}
+
+\begin{lstlisting}
+export AIRFLOW_UID="$(id -u)"
+docker compose --profile airflow build
+docker compose --profile airflow up airflow-init
+docker compose --profile airflow up -d \
+  airflow-webserver airflow-scheduler
+scripts/sync_gcloud_to_airflow.sh
+\end{lstlisting}
+
+Các lệnh trên giả định tệp \texttt{.env}, OAuth GCP và service-account impersonation đã được cấu hình theo \texttt{docs/setup.md} và \texttt{docs/gcp\_bigquery\_runbook.md}. Không đưa credential vào báo cáo hoặc commit Git.
+
+\chapter{Ánh xạ từ kiến trúc đến mã nguồn}
+
+\begin{longtable}{p{3.1cm}p{6.5cm}p{5.1cm}}
+\toprule
+\textbf{Khối kiến trúc} & \textbf{Tệp/thư mục chính} & \textbf{Vai trò} \\
+\midrule
+\endhead
+Nguồn PostgreSQL & \path{database/init_scripts/} & Khởi tạo schema và bảng nguồn. \\
+Simulator & \path{scripts/data_simulator.py} & Đọc CSV, ghi sự kiện và checkpoint. \\
+Debezium & \path{connectors/debezium_connector/} & Cấu hình CDC hai bảng. \\
+Spark Bronze & \path{spark_jobs/bronze_streaming.py} & Đọc Kafka và ghi Parquet. \\
+Kiểm tra Bronze & \path{spark_jobs/validate_bronze.py} & Kiểm tra operation, JSON, offset. \\
+dbt & \path{dbt_project/models/} & Staging, Silver, Gold và schema test. \\
+Airflow & \path{dags/} & DAG local và GCP. \\
+Vận hành & \path{scripts/} & Upload, BigQuery, dbt, monitor, guardrail. \\
+Bằng chứng & \path{docs/images/} & Ảnh Airflow và dashboard. \\
+\bottomrule
+\end{longtable}
+
+\chapter{Bảng thuật ngữ giải thích nhanh}
+
+\begin{longtable}{p{3.4cm}p{11.3cm}}
+\toprule
+\textbf{Thuật ngữ} & \textbf{Cách hiểu ngắn gọn} \\
+\midrule
+\endhead
+Event & Một sự việc đã xảy ra, ví dụ khách đã mua sản phẩm. \\
+Topic & Kênh sự kiện có tên trong Kafka. \\
+Partition & Một phần có thứ tự của topic, giúp song song hóa. \\
+Offset & Số thứ tự của bản ghi trong một partition. \\
+Payload & Phần dữ liệu chính của sự kiện. \\
+Schema & Mô tả trường, kiểu dữ liệu và ràng buộc. \\
+Deduplication & Nhận diện và loại ảnh hưởng của dữ liệu trùng. \\
+Idempotent & Thao tác chạy lại cho cùng hiệu quả như chạy một lần. \\
+Freshness & Mức độ mới của dữ liệu so với thời điểm hiện tại. \\
+Backpressure & Tình trạng nguồn tạo dữ liệu nhanh hơn khả năng xử lý. \\
+SLA & Cam kết định lượng về chất lượng dịch vụ, ví dụ độ trễ tối đa. \\
+Smoke test & Kiểm tra nhỏ để xác nhận đường chính hoạt động. \\
+\bottomrule
+\end{longtable}

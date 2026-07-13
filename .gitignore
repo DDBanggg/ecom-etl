@@ -17,9 +17,17 @@ __pycache__/
 logs/
 dbt_project/target/
 dbt_project/dbt_packages/
+dbt_project/.user.yml
+dbt_project/profiles.yml
+dbt_project/*.duckdb
+dbt_project/*.duckdb.wal
 metastore_db/
 derby.log
 
 venv/
 
-scripts/checkpoints/*.txt
+checkpoints/
+
+# Bỏ qua các thư mục kết quả sinh tự động ở thư mục gốc
+/output/
+/outputs/
