@@ -1,0 +1,8 @@
+\chapter*{Tóm tắt}
+\addcontentsline{toc}{chapter}{Tóm tắt}
+
+Đồ án xây dựng một pipeline dữ liệu thương mại điện tử gần thời gian thực, tách tải giao dịch khỏi tải phân tích và bảo toàn lịch sử thay đổi. Dữ liệu hành vi người dùng và tồn kho được mô phỏng từ tệp CSV, ghi vào PostgreSQL, thu nhận bằng Change Data Capture (CDC) qua Debezium, truyền qua Kafka và xử lý bằng Spark Structured Streaming. Dữ liệu thô được lưu dưới dạng Parquet ở tầng Bronze, đồng bộ lên Google Cloud Storage (GCS), truy vấn qua BigQuery và được dbt chuyển thành các mô hình Silver, Gold. Airflow điều phối các bước cục bộ và cloud; Looker Studio sử dụng các bảng Gold để hiển thị chỉ số.
+
+Thiết kế tập trung vào ba yêu cầu: bảo toàn dữ liệu nguồn và metadata vận chuyển; biến đổi dữ liệu có kiểm thử và truy vết; chạy lại quy trình theo ranh giới tác vụ. Thử nghiệm end-to-end ngày 13/07/2026 ghi nhận 5 bản ghi Bronze, không có operation sai, lỗi phân tích JSON hoặc offset Kafka trùng. Cả môi trường DuckDB cục bộ và BigQuery đều chạy thành công 11/11 mô hình và 42/42 phép kiểm thử dbt; hai DAG Airflow hoàn thành 4/4 và 5/5 tác vụ. Kết quả xác nhận tính đúng chức năng trên mẫu proof of concept (POC), không được dùng để suy luận về thông lượng, độ trễ hoặc khả năng chịu lỗi ở quy mô production.
+
+\noindent\textbf{Từ khóa:} pipeline dữ liệu, Change Data Capture, xử lý dòng, Medallion, dbt, Airflow, BigQuery.

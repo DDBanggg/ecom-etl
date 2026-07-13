@@ -1,0 +1,27 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Raw CDC Bronze data written by Spark Structured Streaming.
+    database: "{{ var('bronze_database', 'ecom_etl') }}"
+    schema: "{{ var('bronze_schema', 'bronze') }}"
+    tables:
+      - name: cdc_events
+        description: Debezium CDC envelopes preserved as Bronze Parquet/BigQuery external table rows.
+        columns:
+          - name: kafka_topic
+            description: Kafka topic that produced the CDC event.
+          - name: kafka_partition
+            description: Kafka partition for the event.
+          - name: kafka_offset
+            description: Kafka offset for replay and deduplication.
+          - name: raw_value
+            description: Full Debezium JSON envelope as string.
+          - name: debezium_op
+            description: Debezium operation code.
+          - name: source_table
+            description: Source PostgreSQL table name.
+          - name: before_json
+            description: Debezium before payload as JSON string.
+          - name: after_json
+            description: Debezium after payload as JSON string.

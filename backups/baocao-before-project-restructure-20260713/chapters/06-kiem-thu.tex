@@ -1,0 +1,112 @@
+\chapter{Kiểm thử và kết quả}
+
+\section{Câu hỏi thực nghiệm}
+
+Thử nghiệm nhằm trả lời ba câu hỏi:
+
+\begin{enumerate}
+    \item Một thay đổi có đi hết từ nguồn đến Gold và dashboard không?
+    \item Các bất biến dữ liệu có được tự động phát hiện tại ranh giới phù hợp không?
+    \item Quy trình có chạy end-to-end dưới sự điều phối của Airflow không?
+\end{enumerate}
+
+\section{Phương pháp kiểm thử theo tầng}
+
+Kiểm thử được thực hiện từ thấp lên cao. Trạng thái dịch vụ xác nhận connector/task đang chạy. Bronze validation kiểm tra cấu trúc vận chuyển. dbt test kiểm tra mô hình và quan hệ. Smoke query đối chiếu KPI. Cuối cùng, Airflow chạy toàn bộ DAG để chứng minh các thành phần phối hợp.
+
+Mẫu kiểm chứng gồm 4 thay đổi \texttt{products\_inventory} và 1 sự kiện \texttt{user\_events}. Mẫu nhỏ không đại diện tải thực, nhưng có lợi thế là tổng số dòng và doanh thu có thể tính tay.
+
+\section{Kết quả định lượng}
+
+\begin{table}[H]
+\centering
+\caption{Kết quả kiểm chứng ngày 13/07/2026}
+\label{tab:results}
+\begin{tabularx}{\textwidth}{X p{4.4cm}p{2cm}}
+\toprule
+\textbf{Kiểm tra} & \textbf{Kết quả quan sát} & \textbf{Đánh giá} \\
+\midrule
+Debezium connector và task & Running & \yes\ Đạt \\
+Số dòng Bronze & 5 (4 tồn kho, 1 hành vi) & \yes\ Đạt \\
+Operation không hợp lệ & 0 & \yes\ Đạt \\
+Raw JSON parse failure & 0 & \yes\ Đạt \\
+Cặp Kafka offset trùng & 0 & \yes\ Đạt \\
+dbt local & 11/11 model; 42/42 test & \yes\ Đạt \\
+dbt BigQuery & 11/11 model; 42/42 test & \yes\ Đạt \\
+DAG local & 4/4 task thành công & \yes\ Đạt \\
+DAG GCP & 5/5 task thành công & \yes\ Đạt \\
+Gold smoke metric & Doanh thu 123,45; 1 purchase/session & \yes\ Đạt \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kết quả 42/42 test không có nghĩa dữ liệu đúng trong mọi tình huống. Nó có nghĩa mọi quy tắc đã khai báo đều đúng trên mẫu này. Chất lượng phép kiểm thử phụ thuộc vào độ đầy đủ của data contract và tập tình huống thử.
+
+\section{Bằng chứng điều phối Airflow}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{airflow-local-e2e.png}
+        \caption{DAG local: 4/4 task thành công}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{airflow-gcp-e2e.png}
+        \caption{DAG GCP: 5/5 task thành công}
+    \end{subfigure}
+    \caption{Hai lần chạy end-to-end trên Airflow}
+    \label{fig:airflow-results}
+\end{figure}
+
+Run local có định danh \path{manual_e2e_20260713_v3}; run GCP có định danh \path{manual_e2e_20260713_v2}. Màu xanh ở Hình \ref{fig:airflow-results} xác nhận trạng thái task, còn log task là nguồn dùng để chẩn đoán khi thất bại.
+
+\section{Kết quả trực quan hóa}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-overview.png}
+        \caption{Executive Overview}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-product-performance.png}
+        \caption{Product Performance}
+    \end{subfigure}
+    \caption{Dashboard tổng quan và hiệu suất sản phẩm}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-funnel.png}
+        \caption{Funnel Analysis}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-inventory.png}
+        \caption{Inventory Monitoring}
+    \end{subfigure}
+    \caption{Dashboard funnel và tồn kho}
+\end{figure}
+
+Dashboard chứng minh bảng Gold có thể được một công cụ BI tiêu thụ. Với mẫu một sự kiện mua hàng, biểu đồ còn thưa; giá trị chính của bằng chứng là kết nối và tính nhất quán của KPI, không phải tính hấp dẫn thống kê.
+
+\section{Điều kết quả chứng minh và không chứng minh}
+
+\begin{table}[H]
+\centering
+\caption{Ranh giới diễn giải kết quả}
+\begin{tabularx}{\textwidth}{X X}
+\toprule
+\textbf{Đã có bằng chứng} & \textbf{Chưa có bằng chứng} \\
+\midrule
+Đường dữ liệu end-to-end hoạt động trên mẫu POC. & Throughput khi có hàng triệu sự kiện mỗi giờ. \\
+Các rule hiện có vượt qua kiểm thử local và cloud. & Không có lỗi chất lượng ngoài các rule đã khai báo. \\
+Không có offset trùng trong mẫu Bronze. & Exactly-once trong mọi kịch bản crash/retry. \\
+Airflow thực thi đúng thứ tự hai DAG. & SLA production và khôi phục đa vùng. \\
+Gold cấp dữ liệu cho bốn trang dashboard. & KPI đã được nghiệp vụ phê duyệt cho vận hành thật. \\
+\bottomrule
+\end{tabularx}
+\end{table}

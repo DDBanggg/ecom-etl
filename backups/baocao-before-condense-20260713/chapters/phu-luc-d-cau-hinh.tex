@@ -1,0 +1,67 @@
+\chapter{Cấu hình hệ thống}
+
+\section{Tài nguyên và đường dẫn}
+
+\begin{longtable}{p{4.3cm}p{10.5cm}}
+\caption{Cấu hình tài nguyên chính}\label{tab:system-config}\\
+\toprule
+\textbf{Mục} & \textbf{Giá trị kiểm chứng} \\
+\midrule
+\endhead
+Project cục bộ & \path{/home/ddb11/ecom-etl} \\
+Bronze cục bộ & \path{data/bronze/cdc_events} \\
+Spark checkpoint & \path{checkpoints/spark/bronze_cdc_events} \\
+GCP project & \texttt{ecom-etl-499516} \\
+GCP location & \texttt{asia-southeast1} \\
+GCS bucket & \path{gs://ecom-etl-499516-ecom-bronze} \\
+BigQuery datasets & \texttt{bronze}, \texttt{silver}, \texttt{gold} \\
+BigQuery Bronze table & \path{bronze.cdc_events} \\
+Kafka topics & \path{ecom.public.user_events}; \path{ecom.public.products_inventory} \\
+Giới hạn truy vấn mặc định & \texttt{BQ\_MAXIMUM\_BYTES\_BILLED=1073741824} (1 GiB) \\
+\bottomrule
+\end{longtable}
+
+\section{Cấu hình DAG}
+
+\begin{table}[H]
+\centering
+\caption{Cấu hình vận hành Airflow}
+\begin{tabularx}{\textwidth}{p{5cm}X}
+\toprule
+\textbf{Thuộc tính} & \textbf{Giá trị} \\
+\midrule
+Timezone & \texttt{Asia/Ho\_Chi\_Minh} \\
+Lịch mặc định & Tắt; chỉ bật bằng \texttt{AIRFLOW\_ENABLE\_SCHEDULES}. \\
+Số run đồng thời & \texttt{max\_active\_runs=1}. \\
+Timeout DAG & 4 giờ, có thể cấu hình bằng biến môi trường. \\
+Chạy lại task & 1 lần, sau 5 phút. \\
+Run kiểm chứng local & \path{manual_e2e_20260713_v3}. \\
+Run kiểm chứng GCP & \path{manual_e2e_20260713_v2}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Cấu hình CDC và streaming}
+
+\begin{table}[H]
+\centering
+\caption{Cấu hình thu nhận chính}
+\begin{tabularx}{\textwidth}{p{5cm}X}
+\toprule
+\textbf{Thuộc tính} & \textbf{Giá trị} \\
+\midrule
+PostgreSQL logical decoding & \texttt{wal\_level=logical}, plugin \texttt{pgoutput}. \\
+Debezium snapshot & \texttt{snapshot.mode=initial}. \\
+Replication slot & \texttt{ecom\_slot}. \\
+Publication & \texttt{ecom\_publication}. \\
+Spark timezone & UTC. \\
+Spark output mode & Append. \\
+Spark partition & \texttt{source\_table}, \texttt{ingest\_date}. \\
+Trigger khả dụng & \texttt{processingTime}, \texttt{availableNow}, \texttt{once}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Xác thực và guardrail}
+
+GCP sử dụng OAuth người dùng và service-account impersonation, không dùng khóa JSON trong repository. Credential cục bộ được đồng bộ vào Docker named volume đã bỏ qua bởi Git. Retention 30 ngày mới ở chế độ xem trước; chỉ áp dụng khi người vận hành đặt biến xác nhận. Email thất bại chỉ được bật khi cấu hình địa chỉ và SMTP.

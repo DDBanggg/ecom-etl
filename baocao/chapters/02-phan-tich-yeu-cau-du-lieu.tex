@@ -1,0 +1,130 @@
+\chapter{Phân tích yêu cầu và dữ liệu}
+
+\section{Dữ liệu đầu vào}
+
+Nguồn mô phỏng được đọc từ tập dữ liệu hành vi thương mại điện tử dạng CSV. Simulator chuyển các dòng CSV thành hai nhóm dữ liệu có đặc điểm khác nhau trong PostgreSQL.
+
+\subsection{Dữ liệu hành vi người dùng}
+
+Bảng \texttt{user\_events} lưu mỗi hành động như một sự kiện độc lập. Các trường chính được trình bày trong Bảng \ref{tab:user-events-schema}.
+
+\begin{table}[H]
+\centering
+\caption{Các trường chính của bảng \texttt{user\_events}}
+\label{tab:user-events-schema}
+\begin{tabularx}{\textwidth}{p{3.2cm}p{3.2cm}X}
+\toprule
+\textbf{Trường vật lý} & \textbf{Kiểu PostgreSQL} & \textbf{Ý nghĩa} \\
+\midrule
+\texttt{event\_id} & \texttt{SERIAL} & Định danh duy nhất của sự kiện. \\
+\texttt{event\_type} & \texttt{VARCHAR(50)} & Loại hành vi: \texttt{view}, \texttt{cart}, \texttt{purchase}. \\
+\texttt{user\_id} & \texttt{BIGINT} & Định danh người dùng. \\
+\texttt{product\_id} & \texttt{BIGINT} & Định danh sản phẩm. \\
+\texttt{event\_time} & \texttt{TIMESTAMP} & Thời điểm nghiệp vụ của sự kiện. \\
+\texttt{price} & \texttt{DECIMAL(10,2)} & Giá trị gắn với sự kiện trong đơn vị tiền tệ của bộ dữ liệu. \\
+\texttt{user\_session} & \texttt{UUID} & Định danh phiên; tương ứng khái niệm \texttt{session\_id}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ngoài ra, bảng còn giữ \texttt{category\_id}, \texttt{category\_code} và \texttt{brand} để phân tích sản phẩm. Dữ liệu này chủ yếu có tính chất append: mỗi hành động tạo một dòng mới.
+
+\subsection{Dữ liệu trạng thái tồn kho}
+
+Bảng \texttt{products\_inventory} lưu trạng thái hiện tại của mỗi sản phẩm:
+
+\begin{table}[H]
+\centering
+\caption{Schema thực tế của bảng \texttt{products\_inventory}}
+\begin{tabularx}{\textwidth}{p{3.2cm}p{3.2cm}X}
+\toprule
+\textbf{Trường vật lý} & \textbf{Kiểu PostgreSQL} & \textbf{Ý nghĩa} \\
+\midrule
+\texttt{product\_id} & \texttt{BIGINT} & Khóa chính của sản phẩm. \\
+\texttt{stock\_quantity} & \texttt{INTEGER} & Số lượng hiện tại; tương ứng trường logic \texttt{quantity}. \\
+\texttt{last\_updated} & \texttt{TIMESTAMP} & Thời điểm cập nhật; tương ứng trường logic \texttt{updated\_at}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Khi phát sinh \texttt{purchase}, simulator giảm \texttt{stock\_quantity}. Cùng một \texttt{product\_id} có thể xuất hiện nhiều phiên bản CDC dù bảng nguồn chỉ giữ trạng thái mới nhất. Do đó, pipeline cần vừa bảo toàn lịch sử thay đổi, vừa tái tạo trạng thái tồn kho hiện tại.
+
+\section{Đặc điểm và vấn đề của dữ liệu}
+
+\begin{longtable}{p{4cm}p{5.2cm}p{5.2cm}}
+\caption{Vấn đề dữ liệu và yêu cầu xử lý}\label{tab:data-problems}\\
+\toprule
+\textbf{Đặc điểm} & \textbf{Rủi ro} & \textbf{Yêu cầu xử lý} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Đặc điểm} & \textbf{Rủi ro} & \textbf{Yêu cầu xử lý} \\
+\midrule
+\endhead
+Sự kiện đến liên tục & Bản sao phân tích chậm hoặc bỏ sót thay đổi. & Thu nhận tăng dần từ WAL và lưu tiến độ đọc. \\
+Debezium envelope có \texttt{before}, \texttt{after}, \texttt{op} & Dashboard phụ thuộc cấu trúc kỹ thuật của CDC. & Tách payload theo operation và cung cấp schema Silver ổn định. \\
+\texttt{UPDATE} tạo nhiều phiên bản & Không xác định được trạng thái tồn kho mới nhất. & Giữ lịch sử và xếp hạng theo \texttt{source\_lsn}, Kafka offset. \\
+Tác vụ có thể chạy lại & Một sự kiện có thể bị ghi hoặc tính nhiều lần. & Kiểm tra khóa topic--partition--offset và khử trùng theo khóa nghiệp vụ. \\
+Timestamp từ nhiều hệ thống & Sai thứ tự hoặc sai ngày tổng hợp. & Chuẩn hóa kiểu timestamp; phân biệt event, Kafka và ingest time. \\
+JSON và số ở dạng chuỗi & Ép kiểu lỗi hoặc tạo giá trị null. & Safe cast, kiểm thử not-null và miền giá trị. \\
+Hai loại dữ liệu khác nhau & Một quy tắc chung làm mất lịch sử hoặc tạo sai trạng thái. & Tách mô hình sự kiện, lịch sử tồn kho và tồn kho hiện tại. \\
+\bottomrule
+\end{longtable}
+
+\section{Yêu cầu chức năng}
+
+\begin{table}[H]
+\centering
+\caption{Yêu cầu chức năng}
+\label{tab:functional-requirements}
+\begin{tabularx}{\textwidth}{p{1.2cm}X p{5cm}}
+\toprule
+\textbf{Mã} & \textbf{Yêu cầu} & \textbf{Bằng chứng} \\
+\midrule
+F1 & Mô phỏng sự kiện hành vi và cập nhật tồn kho. & Dòng dữ liệu trong hai bảng PostgreSQL. \\
+F2 & Thu nhận \texttt{INSERT}/\texttt{UPDATE} của hai bảng bằng CDC. & Trạng thái connector và topic Kafka. \\
+F3 & Ghi Bronze Parquet kèm payload và metadata nguồn. & Script validate/inspect Bronze. \\
+F4 & Tạo ba mô hình Silver và năm mô hình Gold. & Kết quả \texttt{dbt run}. \\
+F5 & Kiểm thử ràng buộc dữ liệu tự động. & Kết quả \texttt{dbt test} và validation script. \\
+F6 & Điều phối quy trình cục bộ và GCP. & Trạng thái task trong hai DAG. \\
+F7 & Cung cấp chỉ số trên bốn trang dashboard. & Bảng Gold và ảnh Looker Studio. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Yêu cầu phi chức năng}
+
+\begin{table}[H]
+\centering
+\caption{Yêu cầu phi chức năng}
+\begin{tabularx}{\textwidth}{p{1.2cm}p{3.3cm}X}
+\toprule
+\textbf{Mã} & \textbf{Thuộc tính} & \textbf{Yêu cầu trong phạm vi đồ án} \\
+\midrule
+N1 & Khả năng phục hồi & Simulator và Spark tiếp tục từ checkpoint; Airflow cho phép chạy lại tác vụ (retry). \\
+N2 & Khả năng truy vết & Bronze giữ raw JSON, topic, partition, offset và metadata nguồn. \\
+N3 & Tính tái lập & Docker Compose mô tả dịch vụ; cấu hình được đưa qua biến môi trường. \\
+N4 & Bảo mật & Không commit khóa service account JSON hoặc đưa khóa vào image. \\
+N5 & Kiểm soát chi phí & Giới hạn byte truy vấn; lịch chạy và retention tắt theo mặc định. \\
+N6 & Khả năng kiểm tra & Mỗi tầng có validation hoặc kiểm thử trước khi đầu ra được sử dụng. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Tiêu chí đánh giá}
+
+\begin{table}[H]
+\centering
+\caption{Ba nhóm tiêu chí đánh giá}
+\begin{tabularx}{\textwidth}{p{3.5cm}X p{5.2cm}}
+\toprule
+\textbf{Nhóm} & \textbf{Câu hỏi đánh giá} & \textbf{Chỉ báo} \\
+\midrule
+Tính đúng dữ liệu & Dữ liệu có đúng schema, miền giá trị, khóa và công thức đã khai báo không? & Operation hợp lệ, JSON phân tích được, không null/unique/accepted values, KPI đối chiếu được. \\
+Tính đúng pipeline & Các bước có chạy đủ, đúng thứ tự và tạo đủ đầu ra không? & Số dòng theo tầng, 11 mô hình, trạng thái task/DAG, dashboard đọc được Gold. \\
+Khả năng phục hồi & Quy trình có lưu tiến độ và có ranh giới chạy lại rõ ràng không? & Checkpoint simulator/Spark, Kafka offset, Airflow retry, Bronze append-only. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Hệ thống được coi là đạt tiêu chí chức năng khi mẫu dữ liệu đi hết chuỗi nguồn--Bronze--Silver--Gold--dashboard; không có operation sai, lỗi JSON hoặc offset trùng; toàn bộ mô hình và phép kiểm thử đã khai báo thành công; hai DAG hoàn thành.

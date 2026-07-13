@@ -1,0 +1,53 @@
+\chapter{Giới thiệu bài toán}
+
+\section{Bối cảnh}
+
+Hệ thống thương mại điện tử liên tục phát sinh các sự kiện \texttt{view}, \texttt{cart}, \texttt{purchase} và thay đổi tồn kho. Cơ sở dữ liệu giao dịch phải ưu tiên thao tác ghi, cập nhật và tính nhất quán của từng giao dịch. Ngược lại, hệ thống phân tích cần quét nhiều bản ghi, tổng hợp theo thời gian, sản phẩm hoặc phiên truy cập và duy trì lịch sử để đối chiếu.
+
+Việc để dashboard truy vấn trực tiếp PostgreSQL làm ghép nối tải phân tích với hệ thống giao dịch, đồng thời không giải quyết được yêu cầu bảo toàn các phiên bản trước khi cập nhật. Mặt khác, dữ liệu thu nhận trực tiếp từ nhật ký giao dịch còn chứa cấu trúc CDC, metadata vận chuyển và kiểu dữ liệu chưa phù hợp cho báo cáo. Vì vậy, cần một pipeline riêng để thu nhận, lưu trữ, chuẩn hóa và cung cấp dữ liệu phân tích.
+
+\section{Bài toán cần giải quyết}
+
+Giải pháp sao chép toàn bộ bảng theo chu kỳ có chi phí tăng theo kích thước bảng, dù số thay đổi mới nhỏ. Với bảng trạng thái như tồn kho, thao tác \texttt{UPDATE} còn ghi đè giá trị trước đó, làm mất thông tin biến động nếu không thu nhận lịch sử.
+
+Câu hỏi trung tâm của đồ án là: \textit{``Làm thế nào thu nhận liên tục các thay đổi từ cơ sở dữ liệu giao dịch, bảo toàn dữ liệu gốc, xử lý thành dữ liệu nhất quán và cung cấp chỉ số phân tích có thể kiểm thử, truy vết và chạy lại?''}
+
+Bài toán bao gồm cả tính đúng của dữ liệu và tính đúng của quy trình. Một bảng Gold có công thức đúng vẫn không đáng tin cậy nếu pipeline bỏ sót sự kiện; ngược lại, một pipeline chạy thành công không bảo đảm kiểu dữ liệu và quy tắc nghiệp vụ ở đầu ra đúng.
+
+\section{Mục tiêu}
+
+Đồ án đặt ra các mục tiêu sau:
+
+\begin{enumerate}
+    \item Thu nhận thay đổi mới từ PostgreSQL bằng CDC thay vì quét toàn bộ bảng.
+    \item Lưu bản ghi Bronze gần với dữ liệu nguồn, kèm metadata Kafka để truy vết và phát hiện trùng.
+    \item Chuẩn hóa hai loại dữ liệu sự kiện và trạng thái thành các mô hình Silver nhất quán.
+    \item Xây dựng các bảng Gold phục vụ doanh thu, hoạt động, funnel, hiệu suất sản phẩm và tồn kho.
+    \item Kiểm thử tự động các ràng buộc dữ liệu và điều phối toàn bộ quy trình bằng Airflow.
+    \item Cung cấp kết quả trên BigQuery và Looker Studio, đồng thời duy trì khả năng chạy cục bộ.
+\end{enumerate}
+
+\section{Phạm vi}
+
+Đồ án là POC được triển khai trên máy cá nhân 16 GB RAM kết hợp Google Cloud. Đoạn PostgreSQL--Debezium--Kafka--Spark xử lý dữ liệu theo dòng; bước tải Bronze lên cloud và xây mô hình dbt được thực hiện theo các tác vụ hữu hạn. Vì vậy, báo cáo sử dụng thuật ngữ \textit{gần thời gian thực}, không đưa ra SLA độ trễ.
+
+Phạm vi kiểm chứng gồm hai bảng nguồn, một tầng Bronze, ba mô hình Silver, năm mô hình Gold, hai DAG Airflow và bốn trang dashboard. Đồ án chưa đánh giá cluster nhiều node, failover, tải lớn, CI/CD, Infrastructure as Code (IaC) hoặc vận hành production.
+
+\section{Đóng góp của đồ án}
+
+Các hạng mục được thiết kế và hiện thực trong đồ án gồm:
+
+\begin{itemize}
+    \item thiết kế kiến trúc dữ liệu end-to-end và ranh giới trách nhiệm giữa các tầng;
+    \item xây dựng simulator đọc CSV, ghi sự kiện và duy trì checkpoint;
+    \item cấu hình PostgreSQL logical replication và Debezium CDC cho hai bảng nguồn;
+    \item xây dựng job Spark Structured Streaming đọc Kafka và ghi Bronze Parquet;
+    \item thiết kế dữ liệu Bronze, Silver, Gold và quy tắc truy vết;
+    \item xây dựng 11 mô hình dbt cùng 42 phép kiểm thử;
+    \item xây dựng hai DAG Airflow cho quy trình cục bộ và GCP;
+    \item tích hợp GCS, BigQuery và bốn trang Looker Studio.
+\end{itemize}
+
+\section{Cấu trúc báo cáo}
+
+Chương 2 phân tích dữ liệu nguồn, các vấn đề xử lý và tiêu chí đánh giá. Chương 3 trình bày kiến trúc, logic ở từng tầng và các quyết định thiết kế. Chương 4 mô tả phần cài đặt đã triển khai. Chương 5 trình bày phương pháp kiểm thử và bằng chứng thực nghiệm. Chương 6 tổng hợp kết quả, hạn chế và hướng phát triển. Các lệnh chạy, cấu trúc mã nguồn, danh sách mô hình/kiểm thử và cấu hình hệ thống được chuyển xuống phụ lục.

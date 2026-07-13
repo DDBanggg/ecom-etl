@@ -1,0 +1,129 @@
+\chapter{Cài đặt và hiện thực}
+
+\section{Môi trường triển khai}
+
+Môi trường phát triển sử dụng Windows kết hợp WSL2 Ubuntu. Docker Compose quản lý các dịch vụ PostgreSQL, Kafka, Debezium và Airflow; Spark cùng các script vận hành chạy từ WSL. Tầng cloud đặt tại vùng \texttt{asia-southeast1}.
+
+\begin{table}[H]
+\centering
+\caption{Thành phần đã triển khai}
+\label{tab:implemented-components}
+\begin{tabularx}{\textwidth}{p{3.8cm}p{3.4cm}X}
+\toprule
+\textbf{Thành phần} & \textbf{Phiên bản/cấu hình} & \textbf{Vai trò trong hệ thống} \\
+\midrule
+PostgreSQL & 15 & Nguồn giao dịch và WAL cho CDC. \\
+Kafka & 3.9, KRaft một node & Lưu và chuyển sự kiện CDC. \\
+Debezium Connect & 2.4 & Đọc PostgreSQL WAL và ghi topic. \\
+Spark & 3.5, Structured Streaming & Đọc Kafka và ghi Bronze Parquet. \\
+Airflow & 2.10, LocalExecutor & Điều phối DAG cục bộ và GCP. \\
+GCS/BigQuery & Project GCP của đồ án & Lưu Bronze và xây warehouse. \\
+dbt Core & Adapter DuckDB/BigQuery & Biến đổi staging, Silver, Gold và kiểm thử. \\
+Looker Studio & Dịch vụ cloud & Trực quan hóa bảng Gold. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Docker Compose sử dụng hai profile \texttt{ingest} và \texttt{airflow}. Cách tách profile cho phép chỉ khởi động các dịch vụ cần thiết trên máy 16 GB RAM.
+
+\section{Nguồn dữ liệu và simulator}
+
+Tệp \texttt{scripts/data\_simulator.py} đọc CSV theo lô. Với mỗi lô, chương trình:
+
+\begin{enumerate}
+    \item chuyển trường CSV thành tuple sự kiện và ghi hàng loạt vào \texttt{user\_events};
+    \item khởi tạo sản phẩm chưa có trong \texttt{products\_inventory};
+    \item đếm số purchase theo sản phẩm và giảm \texttt{stock\_quantity};
+    \item commit giao dịch, sau đó mới ghi checkpoint theo số dòng CSV đã xử lý.
+\end{enumerate}
+
+Thứ tự commit trước checkpoint tránh đánh dấu một lô là hoàn thành khi giao dịch PostgreSQL chưa thành công. Simulator tạo cả \texttt{INSERT} sự kiện và \texttt{UPDATE} tồn kho, do đó cung cấp hai dạng thay đổi cần cho kịch bản CDC.
+
+\section{PostgreSQL, Debezium và Kafka}
+
+Script khởi tạo tạo hai bảng, đặt \texttt{REPLICA IDENTITY FULL} và publication. Container PostgreSQL bật \path{wal_level=logical}.
+
+Connector Debezium dùng plugin \texttt{pgoutput} và theo dõi đúng hai bảng nguồn. Replication slot là \path{ecom_slot}; publication là \path{ecom_publication}.
+
+Hai topic dữ liệu là:
+
+\begin{lstlisting}
+ecom.public.user_events
+ecom.public.products_inventory
+\end{lstlisting}
+
+Kafka cung cấp topic, partition và offset để Spark đọc tăng dần. Cấu hình KRaft một node không có replication giữa các broker.
+
+\section{Spark Structured Streaming}
+
+Job \texttt{spark\_jobs/bronze\_streaming.py} hiện thực pipeline:
+
+\begin{lstlisting}
+read Kafka
+-> parse Debezium envelope
+-> attach source and Kafka metadata
+-> validate required representation
+-> write Parquet by source_table, ingest_date
+-> commit Spark checkpoint
+\end{lstlisting}
+
+Spark đọc hai topic bằng \texttt{readStream}, ép key/value thành chuỗi và dùng JSON path để tách operation, source metadata, \texttt{before}, \texttt{after}. Job hỗ trợ trigger \texttt{processingTime}, \texttt{availableNow} và \texttt{once}; trong DAG local, chế độ \texttt{once} được dùng để tạo một tác vụ hữu hạn.
+
+Writer dùng \texttt{outputMode=append}, định dạng Parquet và checkpoint riêng. Script validation đọc lại file, kiểm tra schema bắt buộc, null, operation, khả năng phân tích raw JSON, bảng nguồn cho phép và khóa Kafka trùng.
+
+\section{GCS và BigQuery}
+
+Script upload sao chép thư mục Bronze lên \path{gs://ecom-etl-499516-ecom-bronze/bronze/cdc_events/} mà vẫn giữ partition. BigQuery tạo external table trên các file Parquet và nhận diện Hive partition, do đó không cần nạp dữ liệu lần hai ở bước này.
+
+Script \texttt{validate\_bigquery\_warehouse.sh} kiểm tra sự tồn tại của các bảng, số dòng theo nguồn, số dòng Silver/Gold và chỉ số kiểm tra nhanh (smoke metric) doanh thu/funnel. Mỗi truy vấn có giới hạn byte cấu hình qua \texttt{BQ\_MAXIMUM\_BYTES\_BILLED}.
+
+\section{dbt}
+
+Dự án dbt gồm 3 staging model, 3 Silver model và 5 Gold model, tổng cộng 11 mô hình. Staging được materialize dạng view; Silver và Gold dạng table. Logic dùng macro tương thích để cùng chạy trên DuckDB cục bộ và BigQuery cloud.
+
+Ba staging model chuẩn hóa metadata Bronze và parse riêng hai payload nguồn. Ba mô hình Silver tạo sự kiện sạch, lịch sử biến động tồn kho và trạng thái tồn kho hiện tại. Năm mô hình Gold hiện thực các grain và công thức ở Mục 3.6. Các tệp \texttt{schema.yml} khai báo tổng cộng 42 phép kiểm thử \texttt{not\_null}, \texttt{unique} và \texttt{accepted\_values}.
+
+\section{Airflow}
+
+Hai DAG được hiện thực bằng \texttt{BashOperator}, gọi các script đã có thay vì lặp lại logic trong DAG. Cả hai DAG đặt \texttt{max\_active\_runs=1}, timeout bốn giờ và một lần chạy lại sau năm phút khi task lỗi. Lịch chạy chỉ được gán khi \texttt{AIRFLOW\_ENABLE\_SCHEDULES=true}; mặc định chạy thủ công.
+
+DAG local có bốn task: ingest Bronze một lần, validate, inspect và chạy dbt local. DAG GCP có năm task: upload GCS, tạo external table, validate Bronze, chạy dbt BigQuery và validate warehouse. Log và trạng thái được lưu ở cấp task để xác định ranh giới lỗi.
+
+\section{Looker Studio}
+
+Dashboard chỉ truy vấn đầu ra Gold. Bảng \ref{tab:dashboard-mapping} thể hiện ánh xạ giữa trang và mô hình.
+
+\begin{table}[H]
+\centering
+\caption{Ánh xạ dashboard với mô hình Gold}
+\label{tab:dashboard-mapping}
+\begin{tabularx}{\textwidth}{p{4.2cm}p{6cm}X}
+\toprule
+\textbf{Trang} & \textbf{Mô hình đầu vào} & \textbf{Nội dung chính} \\
+\midrule
+Executive Overview & \path{gold_daily_revenue}, \path{gold_daily_events} & Doanh thu, purchase, người dùng và xu hướng sự kiện. \\
+Funnel Analysis & \path{gold_funnel_daily} & Phiên view, cart, purchase và tỷ lệ chuyển đổi. \\
+Product Performance & \path{gold_product_performance} & Tương tác, doanh thu và chuyển đổi theo sản phẩm. \\
+Inventory Monitoring & \path{gold_inventory_daily} & Số lần thay đổi và biến động số lượng tồn kho. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Việc đặt công thức tại dbt thay vì calculated field của dashboard giúp cùng một KPI được kiểm thử và tái sử dụng nhất quán.
+
+\section{Tổ chức mã nguồn}
+
+Mã nguồn được chia theo ranh giới kiến trúc:
+
+\begin{lstlisting}
+ecom-etl/
+  connectors/       # Debezium connector
+  database/         # PostgreSQL schema
+  spark_jobs/       # Bronze streaming and validation
+  dbt_project/      # staging, Silver, Gold, tests
+  dags/             # local and GCP Airflow DAGs
+  scripts/          # operation and cloud scripts
+  docs/             # design, runbooks, evidence
+\end{lstlisting}
+
+Mỗi thư mục tương ứng với một ranh giới kiến trúc, giúp tách cấu hình hạ tầng, xử lý dòng, mô hình dữ liệu và điều phối.

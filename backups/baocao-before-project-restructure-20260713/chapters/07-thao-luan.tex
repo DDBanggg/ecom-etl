@@ -1,0 +1,42 @@
+\chapter{Thảo luận, hạn chế và hướng phát triển}
+
+\section{Đóng góp chính}
+
+Đóng góp thứ nhất là một kiến trúc hoàn chỉnh có ranh giới trách nhiệm rõ ràng. Nguồn giao dịch, vận chuyển sự kiện, lưu thô, làm sạch, tổng hợp, điều phối và trình bày không bị gộp vào một chương trình duy nhất.
+
+Đóng góp thứ hai là khả năng truy vết. Metadata Kafka và raw payload được giữ ở Bronze; logic biến đổi được version control trong dbt; Airflow giữ log và trạng thái lần chạy. Nhờ đó, lỗi ở dashboard có một đường điều tra cụ thể.
+
+Đóng góp thứ ba là phương pháp kiểm chứng nhiều tầng. Kết quả không chỉ dựa trên ảnh dashboard mà còn gồm validation Bronze, dbt test, smoke query và trạng thái DAG.
+
+\section{Hạn chế hiện tại}
+
+\begin{itemize}
+    \item Mẫu kiểm thử 5 dòng chỉ phù hợp smoke test, chưa đại diện phân bố dữ liệu thật hoặc tải cao.
+    \item Chưa đo event-time latency, throughput, backpressure, chi phí theo quy mô và thời gian khôi phục.
+    \item DELETE/tombstone và soft delete ở Silver chưa được kiểm chứng đầy đủ.
+    \item Chưa có schema registry, data contract bắt buộc tại ingest và dead-letter queue.
+    \item Cấu hình Kafka một node không kiểm tra replication và failover.
+    \item Lịch production, SMTP và retention có guardrail nhưng chưa được kích hoạt.
+    \item Môi trường local và cloud dùng hai execution engine, do đó cần tiếp tục kiểm tra tính tương đương SQL khi thêm model.
+\end{itemize}
+
+\section{Hướng phát triển theo mức ưu tiên}
+
+\begin{enumerate}
+    \item \textbf{Đo lường:} xây bộ phát lại dữ liệu lớn; đo latency p50/p95/p99, throughput và tài nguyên ở từng tầng.
+    \item \textbf{Tính đúng khi lỗi:} thử crash trước/sau commit, retry upload, chạy lại DAG và kiểm tra trùng lặp.
+    \item \textbf{Quản trị schema:} bổ sung data contract, schema registry, dead-letter queue và test schema evolution.
+    \item \textbf{Vận hành:} giám sát freshness, lag Kafka, số dòng bị loại, chi phí BigQuery; cấu hình cảnh báo ngoài hệ thống.
+    \item \textbf{Bảo mật:} thu hẹp IAM theo least privilege, quản lý secret tập trung và bổ sung audit định kỳ.
+    \item \textbf{Ứng dụng AI:} xây feature table có point-in-time join, theo dõi drift và tái lập tập huấn luyện.
+\end{enumerate}
+
+\section{Liên hệ với hệ thống AI}
+
+Mô hình học máy không thể sửa lỗi dữ liệu đầu vào một cách tự động. Sự kiện trùng làm lệch tần suất; timestamp sai gây rò rỉ tương lai; thiếu purchase làm sai nhãn. Pipeline hiện tại tạo nền tảng cho AI vì có dữ liệu lịch sử, phép biến đổi có phiên bản và kiểm thử.
+
+Tuy nhiên, đồ án chưa triển khai huấn luyện mô hình, feature store, point-in-time correctness hoặc drift detection. Do đó, báo cáo chỉ xem AI là hướng sử dụng tiếp theo, không coi đó là kết quả đã hoàn thành.
+
+\section{Bài học thiết kế}
+
+Một pipeline đáng tin không được đánh giá bằng việc dùng nhiều công nghệ. Nó được đánh giá bằng khả năng trả lời bốn câu hỏi: dữ liệu đến từ đâu, đã qua phép biến đổi nào, sai thì phát hiện ở đâu, và lỗi xong có chạy lại được không. Kiến trúc của đồ án được lựa chọn để mỗi câu hỏi có một bằng chứng kỹ thuật cụ thể.

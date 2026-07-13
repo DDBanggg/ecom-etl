@@ -1,0 +1,8 @@
+\chapter*{Kết luận}
+\addcontentsline{toc}{chapter}{Kết luận}
+
+Đồ án đã xây dựng một pipeline dữ liệu thương mại điện tử từ PostgreSQL đến Looker Studio. Thay đổi được thu nhận bằng Debezium CDC, đệm qua Kafka, ghi Bronze bằng Spark, lưu trên GCS, mô hình hóa Silver/Gold trong BigQuery bằng dbt và điều phối bởi Airflow.
+
+Kết quả kiểm chứng ngày 13/07/2026 cho thấy mẫu dữ liệu đi hết đường end-to-end: 5 bản ghi Bronze không có operation sai, JSON lỗi hoặc offset trùng; 11/11 mô hình và 42/42 data test thành công trên local và BigQuery; hai DAG hoàn thành 4/4 và 5/5 task; các bảng Gold được bốn trang dashboard sử dụng.
+
+Giá trị chính của đồ án là cách tổ chức dữ liệu thành các tầng có thể truy vết, kiểm thử và tái xử lý. Báo cáo đồng thời giới hạn kết luận ở mức POC: kết quả chứng minh tính đúng chức năng trên mẫu nhỏ, chưa chứng minh hiệu năng và độ tin cậy production. Các bước tiếp theo cần ưu tiên benchmark, thử nghiệm lỗi, quản trị schema và giám sát trước khi mở rộng sang vận hành thật hoặc pipeline AI.

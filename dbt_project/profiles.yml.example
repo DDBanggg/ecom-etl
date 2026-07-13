@@ -1,0 +1,17 @@
+ecom_etl:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: ecom_etl.duckdb
+      threads: 4
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: ecom-etl-499516
+      execution_project: ecom-etl-499516
+      dataset: silver
+      location: asia-southeast1
+      threads: 4
+      maximum_bytes_billed: "{{ env_var('BQ_MAXIMUM_BYTES_BILLED', '1073741824') | int }}"
+      impersonate_service_account: ecom-etl-dev@ecom-etl-499516.iam.gserviceaccount.com

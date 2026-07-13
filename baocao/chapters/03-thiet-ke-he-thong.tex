@@ -1,0 +1,206 @@
+\chapter{Thiết kế hệ thống}
+
+\section{Kiến trúc tổng thể}
+
+Kiến trúc trong Hình \ref{fig:architecture} gồm luồng dữ liệu một chiều:
+
+\begin{lstlisting}
+CSV -> PostgreSQL -> Debezium -> Kafka -> Spark
+-> Parquet Bronze -> GCS -> BigQuery
+-> dbt Silver/Gold -> Looker Studio
+\end{lstlisting}
+
+PostgreSQL là nguồn giao dịch. Debezium đọc WAL và tạo sự kiện CDC; Kafka tách tốc độ nguồn khỏi Spark; Spark ghi bản sao Bronze có metadata. GCS lưu file Parquet, BigQuery cung cấp lớp truy vấn, dbt quản lý biến đổi Silver/Gold và Looker Studio chỉ tiêu thụ dữ liệu đã mô hình hóa. Airflow là lớp điều phối, không trực tiếp biến đổi từng bản ghi. Docker Compose mô tả các dịch vụ cục bộ để tái lập môi trường.
+
+\begin{figure}[p]
+    \centering
+    \includegraphics[width=0.96\linewidth,height=0.80\textheight,keepaspectratio]{ecom-etl-architecture.png}
+    \caption{Kiến trúc end-to-end của hệ thống Ecom ETL}
+    \label{fig:architecture}
+\end{figure}
+
+\section{Luồng xử lý của một sự kiện}
+
+Với một sự kiện \texttt{purchase}, biểu diễn dữ liệu thay đổi qua các bước như sau:
+
+\begin{longtable}{p{2.7cm}p{5.2cm}p{6.5cm}}
+\caption{Hành trình của một sự kiện \texttt{purchase}}\label{tab:purchase-flow}\\
+\toprule
+\textbf{Tầng} & \textbf{Thao tác} & \textbf{Biểu diễn sau bước xử lý} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Tầng} & \textbf{Thao tác} & \textbf{Biểu diễn sau bước xử lý} \\
+\midrule
+\endhead
+Simulator & Đọc dòng CSV, ghi \texttt{user\_events}; giảm tồn kho. & Một dòng sự kiện mới và một phiên bản trạng thái tồn kho mới trong PostgreSQL. \\
+PostgreSQL & Commit giao dịch và ghi WAL. & Thay đổi có thứ tự trong nhật ký giao dịch. \\
+Debezium & Đọc WAL, tạo envelope CDC. & JSON gồm \texttt{before}, \texttt{after}, \texttt{op}, metadata nguồn. \\
+Kafka & Ghi vào topic tương ứng. & Sự kiện có topic, partition, offset và Kafka timestamp. \\
+Spark/Bronze & Giữ raw JSON, tách metadata, thêm ingest time. & Một dòng Parquet append-only, phân vùng theo bảng và ngày ingest. \\
+dbt Silver & Ép kiểu, chuẩn hóa, khử trùng; tách lịch sử/trạng thái. & Sự kiện người dùng sạch, lịch sử tồn kho và trạng thái tồn kho hiện tại. \\
+dbt Gold & Tổng hợp theo grain nghiệp vụ. & Purchase đóng góp vào doanh thu ngày, funnel và hiệu suất sản phẩm. \\
+Looker Studio & Truy vấn bảng Gold. & KPI và biểu đồ không phụ thuộc envelope CDC. \\
+\bottomrule
+\end{longtable}
+
+\section{Thiết kế thu nhận dữ liệu bằng CDC}
+
+PostgreSQL bật \path{wal_level=logical} và \texttt{REPLICA IDENTITY FULL}. Debezium dùng \texttt{pgoutput}, publication và replication slot để đọc thay đổi. Connector theo dõi hai bảng \path{public.user_events}, \path{public.products_inventory}; chế độ snapshot là \path{snapshot.mode=initial}.
+
+Quy ước operation của Debezium được xử lý như sau:
+
+\begin{table}[H]
+\centering
+\caption{Quy ước xử lý Debezium operation}
+\label{tab:cdc-operation}
+\begin{tabularx}{\textwidth}{p{1.6cm}p{2.8cm}X}
+\toprule
+\textbf{Mã} & \textbf{Ý nghĩa} & \textbf{Payload được sử dụng} \\
+\midrule
+\texttt{c} & Create & Dùng \texttt{after}; dữ liệu trước thay đổi thường null. \\
+\texttt{u} & Update & Dùng \texttt{after} cho trạng thái mới; giữ cả \texttt{before}/\texttt{after} để tính biến động. \\
+\texttt{d} & Delete & Khóa và giá trị cũ lấy từ \texttt{before}; tombstone có thể xuất hiện tùy cấu hình. \\
+\texttt{r} & Snapshot read & Dùng \texttt{after}, đồng thời nhận diện bằng operation và metadata snapshot. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Mô hình tồn kho staging chấp nhận đủ \texttt{c}, \texttt{u}, \texttt{d}, \texttt{r}. Mô hình sự kiện người dùng chỉ lấy bản ghi có \texttt{after} với \texttt{c}, \texttt{u}, \texttt{r}. Ngữ nghĩa DELETE/tombstone đã được dự kiến trong schema nhưng chưa được kiểm thử end-to-end đầy đủ; đây là giới hạn được nêu tại Chương 6.
+
+\section{Thiết kế tầng Bronze}
+
+Tầng Bronze ưu tiên bảo toàn envelope CDC và metadata vận chuyển. Bảng \ref{tab:bronze-fields} dùng tên vật lý trong job Spark; tên khái niệm được ghi trong mô tả khi khác với yêu cầu logic.
+
+\begin{longtable}{p{4.1cm}p{10.3cm}}
+\caption{Các trường chính của Bronze}\label{tab:bronze-fields}\\
+\toprule
+\textbf{Trường vật lý} & \textbf{Vai trò} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Trường vật lý} & \textbf{Vai trò} \\
+\midrule
+\endhead
+\texttt{raw\_value} & Toàn bộ Debezium JSON, dùng để truy vết và tái phân tích. \\
+\texttt{source\_table} & Bảng PostgreSQL phát sinh thay đổi. \\
+\texttt{debezium\_op} & Operation logic: \texttt{c}, \texttt{u}, \texttt{d}, \texttt{r}. \\
+\texttt{kafka\_topic} & Topic chứa sự kiện. \\
+\texttt{kafka\_partition} & Partition của topic. \\
+\texttt{kafka\_offset} & Vị trí sự kiện trong partition. \\
+\texttt{kafka\_timestamp} & Timestamp tại tầng vận chuyển Kafka. \\
+\texttt{debezium\_ts\_ms} & Timestamp do Debezium cung cấp; được đổi thành \texttt{debezium\_ts} ở staging. Đây là event timestamp trong thiết kế logic. \\
+\texttt{bronze\_ingested\_at} & Timestamp Spark ghi nhận bản ghi; tương ứng ingest timestamp. \\
+\texttt{before\_json}, \texttt{after\_json} & Hai trạng thái payload được tách từ envelope. \\
+\texttt{source\_lsn}, \texttt{source\_tx\_id} & Vị trí WAL và định danh giao dịch nguồn. \\
+\texttt{ingest\_date} & Ngày ingest, dùng làm khóa phân vùng vật lý. \\
+\bottomrule
+\end{longtable}
+
+Khóa nhận diện bản ghi ở ranh giới Kafka--Bronze là:
+
+\begin{equation}
+K_{transport}=(kafka\_topic,\ kafka\_partition,\ kafka\_offset).
+\end{equation}
+
+Script validation nhóm theo khóa này và báo lỗi khi số lượng lớn hơn một. File Parquet được phân vùng theo \texttt{source\_table} và \texttt{ingest\_date}, giúp giới hạn phạm vi đọc theo bảng/ngày mà không trộn logic nghiệp vụ vào Bronze.
+
+\section{Thiết kế tầng Silver}
+
+Pipeline Silver thực hiện các bước: lọc bảng nguồn và operation; đọc \texttt{before}/\texttt{after}; ép kiểu an toàn; chuẩn hóa timestamp; phát hiện trường bắt buộc không hợp lệ qua kiểm thử; khử trùng; giữ lịch sử thay đổi; tái tạo trạng thái hiện tại. Ép kiểu lỗi tạo null và làm phép kiểm thử tương ứng thất bại, thay vì âm thầm thay bằng một giá trị hợp lệ giả định.
+
+\begin{table}[H]
+\centering
+\caption{Các mô hình Silver}
+\label{tab:silver-models}
+\begin{tabularx}{\textwidth}{p{5cm}p{3.2cm}X}
+\toprule
+\textbf{Mô hình} & \textbf{Grain} & \textbf{Logic chính} \\
+\midrule
+\path{silver_user_events} & Một dòng mỗi \texttt{event\_id}. & Chọn \texttt{after}; ép kiểu; chỉ nhận loại sự kiện hợp lệ; chọn phiên bản mới nhất theo \texttt{source\_lsn}, offset. \\
+\path{silver_inventory_changes} & Một dòng mỗi thay đổi CDC tồn kho. & Giữ before/after và tính \texttt{stock\_quantity\_delta}; bảo toàn lịch sử. \\
+\path{silver_products_inventory_current} & Một dòng mỗi \texttt{product\_id}. & Chỉ lấy \texttt{c/u/r} có after; xếp hạng theo \texttt{source\_lsn}, offset để lấy trạng thái mới nhất. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Thiết kế tầng Gold}
+
+Gold tách logic nghiệp vụ khỏi dashboard. Năm mô hình được tổng hợp trong Bảng \ref{tab:gold-models}; mỗi mô hình có grain xác định trong mã dbt.
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp các mô hình Gold}
+\label{tab:gold-models}
+\begin{tabularx}{\textwidth}{p{4.2cm}p{2.6cm}p{3.6cm}X}
+\toprule
+\textbf{Mô hình} & \textbf{Grain} & \textbf{Đầu vào} & \textbf{Đầu ra chính} \\
+\midrule
+\path{gold_daily_events} & Một dòng/ngày & \path{silver_user_events} & Tổng sự kiện; view, cart, purchase; người dùng, phiên và sản phẩm hoạt động. \\
+\path{gold_daily_revenue} & Một dòng/ngày & \path{silver_user_events} & Doanh thu, số purchase, người mua, phiên mua và giá mua trung bình. \\
+\path{gold_funnel_daily} & Một dòng/ngày & \path{silver_user_events} & Số phiên view/cart/purchase và các tỷ lệ chuyển đổi. \\
+\path{gold_product_performance} & Một dòng/sản phẩm & \path{silver_user_events} & Tương tác, doanh thu và chuyển đổi theo sản phẩm. \\
+\path{gold_inventory_daily} & Một dòng/ngày & \path{silver_inventory_changes} & Số lần thay đổi, mức tăng/giảm và net delta tồn kho. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{\texttt{gold\_daily\_revenue}}
+
+Mô hình lấy các bản ghi mua hàng từ \path{silver_user_events}, sau đó nhóm theo ngày doanh thu. Ba công thức chính là:
+
+\begin{lstlisting}
+gross_revenue = SUM(price)
+purchase_events = COUNT(*)
+purchasing_users = COUNT(DISTINCT user_id)
+\end{lstlisting}
+
+\subsection{\texttt{gold\_funnel\_daily}}
+
+Mô hình nhóm sự kiện theo ngày và \texttt{user\_session}. Mỗi phiên nhận ba cờ \texttt{has\_view}, \texttt{has\_cart}, \texttt{has\_purchase} bằng phép \texttt{MAX(0/1)}. Các cờ được cộng theo ngày để tạo số phiên ở từng bước. Tỷ lệ chuyển đổi được tính bằng phép chia an toàn, trả về null khi mẫu số bằng 0.
+
+\section{Thiết kế điều phối}
+
+Hệ thống dùng hai DAG với ranh giới lỗi khác nhau:
+
+\begin{lstlisting}
+local_bronze_to_dbt:
+  ingest -> validate -> inspect -> dbt_run_test
+
+gcp_bronze_to_bigquery_dbt:
+  upload_gcs -> create_bronze -> validate_bronze
+  -> dbt_run_test -> validate_warehouse
+\end{lstlisting}
+
+DAG local tạo vòng phản hồi ngắn cho Spark Bronze và logic dbt chạy bằng DuckDB. DAG GCP bắt đầu từ file Bronze đã có, kiểm chứng tải lên GCS, external table BigQuery, dbt warehouse và smoke query. Việc tách hai DAG giúp cô lập lỗi ingest cục bộ khỏi lỗi xác thực, lưu trữ hoặc truy vấn cloud; đồng thời không buộc mỗi lần phát triển SQL phải chạy lại toàn bộ CDC stack.
+
+\section{Thiết kế phục hồi và chống trùng}
+
+Simulator lưu số dòng CSV đã commit; Kafka giữ vị trí offset; Spark checkpoint lưu tiến độ truy vấn; Bronze giữ khóa vận chuyển; Silver khử trùng theo khóa nghiệp vụ; Airflow chạy lại theo ranh giới task. Đối với \texttt{silver\_user\_events}, phiên bản mới nhất của một \texttt{event\_id} được chọn theo \texttt{source\_lsn} rồi \texttt{kafka\_offset}. Với tồn kho hiện tại, cùng quy tắc được áp dụng theo \texttt{product\_id}.
+
+Các cơ chế trên giảm nguy cơ tính lặp và hỗ trợ khôi phục, nhưng đồ án không tuyên bố exactly-once xuyên suốt nhiều hệ thống. Bằng chứng hiện tại chỉ xác nhận không có khóa Kafka trùng trong mẫu Bronze và các mô hình cho kết quả nhất quán trong lần chạy thử.
+
+\section{Bảo mật và kiểm soát chi phí}
+
+GCP dùng OAuth người dùng kết hợp service-account impersonation; không lưu khóa JSON trong repository hoặc Docker image. Credential được đồng bộ vào Docker volume bị Git bỏ qua. Truy vấn BigQuery có giới hạn byte mặc định 1 GiB; lịch DAG và retention tắt cho đến khi biến môi trường cho phép.
+
+\section{Các quyết định thiết kế và đánh đổi}
+
+\begin{table}[H]
+\centering
+\caption{Quyết định thiết kế và đánh đổi}
+\label{tab:design-tradeoffs}
+\begin{tabularx}{\textwidth}{p{3.5cm}p{5.2cm}X}
+\toprule
+\textbf{Quyết định} & \textbf{Lý do} & \textbf{Đánh đổi} \\
+\midrule
+CDC dựa trên WAL & Thu nhận tăng dần và giữ ngữ nghĩa thay đổi. & Cần logical replication và xử lý envelope/schema. \\
+Kafka KRaft một node & Phù hợp giới hạn tài nguyên và giảm thành phần vận hành. & Không kiểm chứng replication hoặc broker failover. \\
+Bronze append-only Parquet & Bảo toàn raw payload, nén tốt, đọc được bởi Spark/BigQuery. & Debug thủ công khó hơn JSON text; file nhỏ cần quản lý khi mở rộng. \\
+GCS và BigQuery external table & Tách lưu trữ khỏi truy vấn, tránh một bước nạp lại dữ liệu. & Hiệu năng có thể kém bảng native; upload hiện theo tác vụ. \\
+dbt cho Silver/Gold & SQL có phụ thuộc, phiên bản và kiểm thử thống nhất. & Chất lượng phụ thuộc độ đầy đủ của rule đã khai báo. \\
+Hai DAG & Cô lập local ingest và cloud warehouse. & Có thêm ranh giới đồng bộ Bronze lên GCS. \\
+Gần thời gian thực & Phù hợp máy 16 GB và phạm vi kiểm chứng. & Đoạn đồng bộ cloud chưa xử lý liên tục. \\
+\bottomrule
+\end{tabularx}
+\end{table}

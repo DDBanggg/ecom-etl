@@ -1,0 +1,95 @@
+\chapter{Nền tảng Data Engineering từ góc nhìn người mới}
+
+\section{Data Engineering là gì?}
+
+Data Engineering (DE) là công việc thiết kế hệ thống đưa dữ liệu từ nơi phát sinh đến nơi dữ liệu được sử dụng. Nếu Data Science tập trung vào mô hình và suy luận từ dữ liệu, DE tập trung bảo đảm dữ liệu đến đúng nơi, đúng dạng, đúng thời điểm và có thể kiểm chứng.
+
+Một pipeline dữ liệu thường thực hiện bốn nhiệm vụ: thu nhận, lưu trữ, biến đổi và cung cấp. Đồ án này có đủ bốn nhiệm vụ nhưng chia chúng thành nhiều thành phần độc lập để dễ thay thế và khôi phục.
+
+\section{ETL, ELT và pipeline}
+
+\term{ETL} là trích xuất (Extract), biến đổi (Transform), rồi nạp (Load). \term{ELT} nạp dữ liệu thô vào hệ thống phân tích trước rồi mới biến đổi. Đồ án kết hợp hai cách:
+
+\begin{itemize}
+    \item Spark thực hiện biến đổi kỹ thuật tối thiểu trước khi ghi Parquet Bronze.
+    \item dbt thực hiện ELT trong BigQuery để tạo Silver và Gold.
+\end{itemize}
+
+Từ \term{pipeline} nhấn mạnh rằng đầu ra của bước trước là đầu vào của bước sau. Một lỗi ở thượng nguồn có thể ảnh hưởng toàn bộ báo cáo, nên mỗi ranh giới cần kiểm tra và lưu dấu vết.
+
+\section{Xử lý theo lô và xử lý dòng}
+
+\term{Batch} xử lý một tập dữ liệu tại các thời điểm định kỳ. \term{Streaming} xử lý dữ liệu khi các sự kiện liên tục xuất hiện. Đồ án là \textit{gần thời gian thực}: thay đổi được truyền theo dòng ở đoạn PostgreSQL--Kafka--Spark, còn tải lên cloud và xây mô hình được Airflow chạy theo tác vụ hữu hạn.
+
+Lựa chọn này cân bằng giá trị trình diễn với giới hạn tài nguyên. ``Gần thời gian thực'' không đồng nghĩa ``tức thời tuyệt đối''; độ trễ còn phụ thuộc kích thước lô nhỏ, thời gian khởi chạy Spark, lịch Airflow và thời gian truy vấn.
+
+\section{CDC: chỉ chuyển phần vừa thay đổi}
+
+PostgreSQL ghi các thay đổi vào WAL để bảo đảm giao dịch. Debezium đọc luồng nhật ký này qua logical replication và tạo một sự kiện cho mỗi INSERT, UPDATE hoặc DELETE \cite{debezium}. Đây là Change Data Capture (CDC).
+
+Có thể hình dung một cuốn sổ kho gồm một triệu dòng. Quét toàn bảng giống như đọc lại cả cuốn sổ để tìm thay đổi. CDC giống như nhận riêng tờ phiếu ghi ``sản phẩm A giảm 1'', nên lượng công việc chủ yếu phụ thuộc số thay đổi mới thay vì kích thước toàn bộ bảng.
+
+\section{Kafka và Spark đóng vai trò gì?}
+
+Kafka là một nhật ký sự kiện có thứ tự. Producer ghi sự kiện vào topic; consumer đọc theo vị trí gọi là offset \cite{kafka}. Trong đồ án, Kafka tách Debezium khỏi Spark: nếu Spark dừng ngắn hạn, sự kiện vẫn còn trong Kafka để đọc tiếp.
+
+Spark Structured Streaming đọc topic như một bảng tăng dần, phân tích JSON Debezium, gắn metadata và ghi Parquet \cite{spark}. Checkpoint ghi nhớ tiến độ đã xử lý. Kafka offset và checkpoint là hai cơ chế liên quan nhưng khác nhau: offset mô tả vị trí trong topic; checkpoint lưu trạng thái tiến trình Spark.
+
+\section{Medallion: ba mức độ hoàn thiện của dữ liệu}
+
+Kiến trúc Medallion chia dữ liệu thành ba tầng:
+
+\begin{table}[H]
+\centering
+\caption{Ba tầng dữ liệu và một phép so sánh trực quan}
+\begin{tabularx}{\textwidth}{p{2cm}p{5cm}X}
+\toprule
+\textbf{Tầng} & \textbf{Trách nhiệm} & \textbf{So sánh với chế biến thực phẩm} \\
+\midrule
+Bronze & Giữ sự kiện gần với bản gốc, append-only, có metadata nguồn. & Nguyên liệu vừa nhập kho, còn nhãn lô và nguồn cung. \\
+Silver & Ép kiểu, chuẩn hóa, khử trùng lặp, tái tạo trạng thái. & Nguyên liệu đã được rửa, phân loại và loại bỏ phần lỗi. \\
+Gold & Tổng hợp theo ngôn ngữ nghiệp vụ cho dashboard. & Món ăn hoàn chỉnh, sẵn sàng phục vụ người dùng. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Việc giữ Bronze giúp thay đổi công thức Silver/Gold mà không cần phát sinh lại giao dịch nguồn. Đây là nền tảng cho khả năng chạy lại và truy vết.
+
+\section{Điều phối không giống xử lý dữ liệu}
+
+Airflow không thay Spark hay dbt. Airflow quyết định \textit{khi nào} và \textit{theo thứ tự nào} các chương trình chạy. DAG biểu diễn phụ thuộc, ví dụ chỉ chạy dbt sau khi Bronze đã tải lên và vượt kiểm tra. Log, retry và trạng thái từng task giúp xác định điểm lỗi \cite{airflow}.
+
+\section{Bảng vai trò công nghệ}
+
+\begin{longtable}{p{3.2cm}p{5cm}p{6.3cm}}
+\caption{Mỗi công nghệ trả lời một câu hỏi cụ thể}\label{tab:technology-role}\\
+\toprule
+\textbf{Thành phần} & \textbf{Câu hỏi nó giải quyết} & \textbf{Không nên hiểu nhầm} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Thành phần} & \textbf{Câu hỏi nó giải quyết} & \textbf{Không nên hiểu nhầm} \\
+\midrule
+\endhead
+PostgreSQL & Giao dịch ban đầu được ghi ở đâu? & Không phải kho phân tích của đồ án. \\
+Debezium & Làm sao biết dòng nào vừa đổi? & Không làm sạch hay tổng hợp dữ liệu. \\
+Kafka & Làm sao đệm và chuyển sự kiện? & Không phải dashboard hay cơ sở dữ liệu nghiệp vụ. \\
+Spark & Làm sao đọc dòng sự kiện và ghi Bronze? & Không định nghĩa KPI cuối cùng. \\
+GCS/Parquet & Bản sao thô, rẻ và tái xử lý nằm ở đâu? & File thô chưa thuận tiện cho người dùng nghiệp vụ. \\
+BigQuery & Dữ liệu phân tích được truy vấn ở đâu? & Không tự biết quy tắc nghiệp vụ. \\
+dbt & Logic SQL và kiểm thử dữ liệu được quản lý thế nào? & Không thu nhận CDC. \\
+Airflow & Các bước chạy theo thứ tự và được theo dõi thế nào? & Không trực tiếp biến đổi từng sự kiện. \\
+Looker Studio & Người dùng xem chỉ số ở đâu? & Không nên chứa logic làm sạch cốt lõi. \\
+\bottomrule
+\end{longtable}
+
+\section{Bốn thuộc tính của dữ liệu đáng tin cậy}
+
+Trong phạm vi đồ án, dữ liệu đáng tin cậy nghĩa là:
+
+\begin{enumerate}
+    \item \textbf{Đầy đủ theo mẫu:} số sự kiện tại các tầng có thể đối chiếu.
+    \item \textbf{Hợp lệ:} JSON phân tích được, phép toán thuộc miền cho phép, trường bắt buộc không null.
+    \item \textbf{Không trùng về mặt vận chuyển:} cặp Kafka partition/offset không lặp tại Bronze.
+    \item \textbf{Truy vết được:} từ chỉ số Gold có thể lần về Silver, Bronze và metadata nguồn.
+\end{enumerate}

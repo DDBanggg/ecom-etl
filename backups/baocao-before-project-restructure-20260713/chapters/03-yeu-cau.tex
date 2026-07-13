@@ -1,0 +1,41 @@
+\chapter{Yêu cầu và tiêu chí đánh giá}
+
+\section{Tác nhân và nhu cầu}
+
+Hệ thống phục vụ ba nhóm tác nhân. Hệ thống bán hàng phát sinh thay đổi nhưng không nên bị tải phân tích làm ảnh hưởng. Kỹ sư dữ liệu cần theo dõi, sửa lỗi và chạy lại. Người dùng nghiệp vụ cần số liệu dễ hiểu mà không phải biết cấu trúc sự kiện CDC.
+
+\section{Yêu cầu chức năng}
+
+\begin{table}[H]
+\centering
+\caption{Yêu cầu chức năng của POC}
+\begin{tabularx}{\textwidth}{p{1.3cm}X p{5.2cm}}
+\toprule
+\textbf{Mã} & \textbf{Yêu cầu} & \textbf{Cách kiểm chứng} \\
+\midrule
+F1 & Tạo sự kiện xem, giỏ hàng, mua hàng và thay đổi tồn kho. & Kiểm tra bảng PostgreSQL và topic Kafka. \\
+F2 & Thu nhận INSERT/UPDATE từ hai bảng nguồn bằng CDC. & Trạng thái connector và nội dung sự kiện. \\
+F3 & Ghi Bronze dạng Parquet kèm metadata nguồn. & Script validate/inspect Bronze. \\
+F4 & Tạo các mô hình Silver và Gold. & Kết quả \texttt{dbt run}. \\
+F5 & Kiểm tra quy tắc dữ liệu tự động. & Kết quả \texttt{dbt test} và validation script. \\
+F6 & Điều phối local và cloud theo DAG. & Trạng thái tất cả task trong Airflow. \\
+F7 & Hiển thị KPI trên bốn trang dashboard. & Ảnh chụp và đối chiếu bảng Gold. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Yêu cầu phi chức năng}
+
+\begin{itemize}
+    \item \textbf{Khôi phục:} simulator và Spark tiếp tục từ checkpoint; task Airflow có retry và timeout.
+    \item \textbf{Truy vết:} Bronze giữ raw JSON, Kafka topic, partition và offset.
+    \item \textbf{Bảo mật:} không lưu khóa service account JSON trong Git hoặc Docker image.
+    \item \textbf{Kiểm soát chi phí:} truy vấn cloud có giới hạn byte; lịch chạy và retention chỉ bật khi được xác nhận.
+    \item \textbf{Tái lập:} dịch vụ được mô tả bằng Docker Compose; biến môi trường có tệp mẫu.
+\end{itemize}
+
+\section{Tiêu chí hoàn thành}
+
+POC được coi là hoàn thành khi một mẫu dữ liệu đi hết chuỗi nguồn--Bronze--Silver--Gold--dashboard; không có operation sai, JSON lỗi hoặc offset trùng; toàn bộ model và data test thành công; cả hai DAG hoàn thành; kết quả Gold đối chiếu được với đầu vào.
+
+Tiêu chí này đánh giá \textit{tính đúng chức năng}, không thay thế các chỉ số hiệu năng như throughput, độ trễ p95/p99 hay thời gian khôi phục sau sự cố.

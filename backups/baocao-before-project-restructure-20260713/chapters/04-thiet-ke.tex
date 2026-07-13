@@ -1,0 +1,118 @@
+\chapter{Thiết kế hệ thống}
+
+\section{Kiến trúc tổng thể}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{ecom-etl-architecture.png}
+    \caption{Kiến trúc end-to-end của hệ thống Ecom ETL}
+    \label{fig:architecture}
+\end{figure}
+
+Hình \ref{fig:architecture} được đọc từ trái sang phải. Mũi tên biểu diễn hướng dữ liệu; các vùng màu nhóm thành phần theo trách nhiệm. Luồng chính là:
+
+\begin{lstlisting}
+CSV simulator -> PostgreSQL -> Debezium -> Kafka
+-> Spark -> Parquet Bronze -> GCS -> BigQuery
+-> dbt Silver/Gold -> Looker Studio
+\end{lstlisting}
+
+Airflow nằm ở lớp điều khiển: nó gọi các bước, kiểm tra trạng thái và dừng chuỗi khi điều kiện trước không đạt.
+
+\section{Hành trình của một sự kiện mua hàng}
+
+Một sự kiện \texttt{purchase} đi qua hệ thống theo bảy bước:
+
+\begin{enumerate}
+    \item Simulator đọc một dòng CSV và ghi vào \texttt{user\_events}; đồng thời cập nhật tồn kho khi cần.
+    \item PostgreSQL ghi giao dịch và WAL.
+    \item Debezium đọc WAL, đóng gói dữ liệu trước/sau cùng loại phép toán thành JSON.
+    \item Kafka lưu sự kiện trong topic và gán partition/offset.
+    \item Spark đọc JSON, giữ bản thô, tách metadata, thêm ngày ingest và ghi Parquet Bronze.
+    \item dbt ép kiểu, khử trùng lặp ở Silver; sau đó cộng doanh thu và số lượt mua ở Gold.
+    \item Looker Studio truy vấn bảng Gold và hiển thị KPI.
+\end{enumerate}
+
+Nếu dashboard hiện doanh thu sai, đường truy vết được thực hiện ngược lại qua đúng bảy ranh giới này.
+
+\section{Thiết kế dữ liệu theo tầng}
+
+\subsection{Bronze: bảo toàn bằng chứng}
+
+Bronze là append-only và phân vùng theo \texttt{source\_table}, \texttt{ingest\_date}. Ngoài payload, bản ghi giữ \texttt{kafka\_topic}, \texttt{kafka\_partition}, \texttt{kafka\_offset}, operation và timestamp. Khóa vận chuyển tự nhiên là bộ ba topic--partition--offset.
+
+\subsection{Silver: tạo dữ liệu nhất quán}
+
+Silver có ba mô hình chính: sự kiện người dùng sạch, lịch sử thay đổi tồn kho và trạng thái tồn kho hiện tại. Lớp này ép kiểu timestamp/số, chuẩn hóa phép toán và chọn bản ghi mới nhất khi cần. Quy tắc nghiệp vụ chưa bị tổng hợp mất chi tiết.
+
+\subsection{Gold: trả lời câu hỏi kinh doanh}
+
+Năm bảng Gold phục vụ các câu hỏi cụ thể:
+
+\begin{table}[H]
+\centering
+\caption{Mô hình Gold và câu hỏi nghiệp vụ}
+\begin{tabularx}{\textwidth}{p{5.2cm}X}
+\toprule
+\textbf{Mô hình} & \textbf{Câu hỏi trả lời} \\
+\midrule
+\texttt{gold\_daily\_events} & Mỗi ngày có bao nhiêu lượt view, cart, purchase và người dùng? \\
+\texttt{gold\_daily\_revenue} & Doanh thu gộp và số giao dịch theo ngày là bao nhiêu? \\
+\texttt{gold\_funnel\_daily} & Bao nhiêu phiên đi qua từng bước của funnel? \\
+\path{gold_product_performance} & Sản phẩm nào tạo tương tác và doanh thu? \\
+\texttt{gold\_inventory\_daily} & Tồn kho thay đổi thế nào theo ngày? \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Thiết kế khôi phục và chống trùng}
+
+Khôi phục không dựa vào một cơ chế duy nhất:
+
+\begin{itemize}
+    \item Simulator lưu số dòng CSV đã xử lý.
+    \item Kafka giữ sự kiện theo thời gian retention và vị trí offset.
+    \item Spark checkpoint lưu offset đã commit và trạng thái truy vấn.
+    \item Bronze giữ metadata để phát hiện ghi trùng.
+    \item dbt tạo lại mô hình từ Bronze/Silver; Airflow quản lý retry từng task.
+\end{itemize}
+
+Thiết kế này hướng tới xử lý idempotent ở các bước hữu hạn: chạy lại không được âm thầm làm tăng gấp đôi chỉ số. Tuy nhiên, bảo đảm exactly-once xuyên suốt nhiều hệ thống là một tuyên bố mạnh; POC chỉ chứng minh không có offset trùng trong mẫu hiện tại.
+
+\section{Hai DAG thay vì một DAG lớn}
+
+\begin{lstlisting}
+local_bronze_to_dbt:
+  ingest -> validate -> inspect -> dbt_run_test
+
+gcp_bronze_to_bigquery_dbt:
+  upload_gcs -> create_bronze -> validate_bronze
+  -> dbt_run_test -> validate_warehouse
+\end{lstlisting}
+
+DAG local tạo vòng phản hồi nhanh và không phụ thuộc cloud. DAG GCP chứng minh đường triển khai thật từ file Bronze đến warehouse. Việc tách hai DAG giúp xác định lỗi thuộc ingest/local hay cloud/warehouse.
+
+\section{Bảo mật và kiểm soát chi phí}
+
+Xác thực GCP sử dụng OAuth người dùng kết hợp service-account impersonation; không có khóa JSON trong repository. Credential được đưa vào Docker volume bị Git bỏ qua. BigQuery có giới hạn \texttt{maximum bytes billed} mặc định 1 GiB. Lịch Airflow tắt theo mặc định; retention 30 ngày mới ở chế độ xem trước và chỉ áp dụng sau khi người vận hành xác nhận.
+
+Các lựa chọn này không tạo thành một hệ thống bảo mật sản xuất hoàn chỉnh, nhưng thể hiện nguyên tắc: bí mật không nằm trong mã, quyền cloud có thể thu hồi và thao tác tốn chi phí cần giới hạn rõ ràng.
+
+\section{Các quyết định và đánh đổi chính}
+
+\begin{table}[H]
+\centering
+\caption{Quyết định thiết kế và đánh đổi}
+\begin{tabularx}{\textwidth}{p{3.6cm}p{5.2cm}X}
+\toprule
+\textbf{Quyết định} & \textbf{Lợi ích} & \textbf{Đánh đổi} \\
+\midrule
+CDC qua WAL & Không quét toàn bảng, giữ ngữ nghĩa thay đổi. & Cấu hình replication và xử lý schema phức tạp hơn. \\
+Kafka KRaft một node & Nhẹ hơn cho máy cá nhân, không cần ZooKeeper. & Không chứng minh khả năng chịu lỗi cluster. \\
+Parquet Bronze & Nén tốt, có schema, phù hợp phân tích. & Debug bằng mắt khó hơn JSON text. \\
+GCS + BigQuery & Tách lưu trữ và tính toán, dùng SQL quản lý. & Phụ thuộc cloud và cần kiểm soát chi phí. \\
+dbt & Logic SQL có phụ thuộc, test và version control. & Không thay thế kiểm thử dữ liệu liên tục ở mọi tầng. \\
+Near real-time & Phù hợp 16 GB RAM, dễ demo và khôi phục. & Không có cam kết độ trễ mili giây. \\
+\bottomrule
+\end{tabularx}
+\end{table}

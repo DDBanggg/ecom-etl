@@ -1,0 +1,60 @@
+\appendix
+\titleformat{\chapter}{\bfseries\Large\color{navy}}{Phụ lục \thechapter.}{0.6em}{}
+\chapter{Hướng dẫn chạy hệ thống}
+
+Phụ lục này chỉ tóm tắt chuỗi lệnh đã sử dụng. Cấu hình chi tiết và xử lý lỗi nằm trong \texttt{docs/setup.md}, \texttt{docs/development\_startup.md} và \texttt{docs/gcp\_bigquery\_runbook.md}.
+
+\section{Khởi động tầng ingest}
+
+\begin{lstlisting}
+docker compose --profile ingest up -d
+curl http://localhost:8083/connectors
+\end{lstlisting}
+
+Sau khi PostgreSQL, Kafka và Debezium sẵn sàng, connector được tạo hoặc cập nhật bằng payload trong \texttt{connectors/debezium\_connector/}.
+
+\section{Chạy simulator và Bronze}
+
+\begin{lstlisting}
+python scripts/data_simulator.py
+
+TRIGGER=availableNow STARTING_OFFSETS=latest \
+  scripts/run_bronze_streaming.sh
+scripts/validate_bronze.sh
+scripts/inspect_bronze.sh
+\end{lstlisting}
+
+Khi chạy lại từ đầu, cần xem xét đồng thời checkpoint simulator, checkpoint Spark, Kafka offset và dữ liệu Bronze. Script reset được cung cấp cho môi trường phát triển nhưng không nên dùng với dữ liệu cần bảo toàn.
+
+\section{Chạy dbt cục bộ}
+
+\begin{lstlisting}
+scripts/prepare_local_dbt_source.sh
+scripts/run_local_dbt.sh
+\end{lstlisting}
+
+Script thực hiện \texttt{dbt debug}, \texttt{dbt run} và \texttt{dbt test} với adapter DuckDB.
+
+\section{Chạy quy trình GCP}
+
+\begin{lstlisting}
+scripts/upload_bronze_to_gcs.sh
+scripts/create_bigquery_bronze_external_table.sh
+scripts/run_bigquery_dbt.sh
+scripts/validate_bigquery_warehouse.sh
+\end{lstlisting}
+
+Các lệnh giả định OAuth GCP và service-account impersonation đã được cấu hình. Không đặt khóa JSON hoặc token vào source LaTeX, script hay Git.
+
+\section{Khởi động Airflow}
+
+\begin{lstlisting}
+export AIRFLOW_UID="$(id -u)"
+docker compose --profile airflow build
+docker compose --profile airflow up airflow-init
+docker compose --profile airflow up -d \
+  airflow-webserver airflow-scheduler
+scripts/sync_gcloud_to_airflow.sh
+\end{lstlisting}
+
+Sau khi scheduler và webserver sẵn sàng, người vận hành kích hoạt thủ công một trong hai DAG. Lịch chỉ được bật khi đặt \texttt{AIRFLOW\_ENABLE\_SCHEDULES=true}.

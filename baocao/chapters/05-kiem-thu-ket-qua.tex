@@ -1,0 +1,162 @@
+\chapter{Kiểm thử và kết quả}
+
+\section{Chiến lược kiểm thử}
+
+Kiểm thử được tổ chức theo ranh giới dữ liệu và ranh giới điều phối, từ nguồn đến nơi tiêu thụ:
+
+\begin{table}[H]
+\centering
+\caption{Các lớp kiểm thử của hệ thống}
+\label{tab:test-strategy}
+\begin{tabularx}{\textwidth}{p{3.2cm}p{5.2cm}X}
+\toprule
+\textbf{Lớp} & \textbf{Mục tiêu} & \textbf{Công cụ/bằng chứng} \\
+\midrule
+Ingest & Xác nhận PostgreSQL, Debezium và Kafka tạo/nhận thay đổi. & Connector/task running; topic có dữ liệu. \\
+Bronze & Kiểm tra schema, payload, operation, nguồn và offset. & \texttt{validate\_bronze.py}, \texttt{inspect\_bronze.py}. \\
+Silver/Gold & Kiểm tra mô hình, khóa, null, miền giá trị và KPI. & \texttt{dbt run}, \texttt{dbt test}, smoke query. \\
+Orchestration & Xác nhận task chạy đủ và đúng thứ tự. & Trạng thái hai DAG Airflow. \\
+Dashboard & Xác nhận công cụ BI đọc được mô hình Gold. & Bốn trang Looker Studio và đối chiếu KPI. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cách chia này cho phép xác định lỗi gần nguồn phát sinh. Ví dụ, JSON không phân tích được phải bị phát hiện ở Bronze; khóa nghiệp vụ trùng được kiểm tra ở Silver; thiếu bảng đầu ra được phát hiện trước khi dashboard được đánh giá.
+
+\section{Kịch bản kiểm thử end-to-end}
+
+Kịch bản kiểm thử nhanh (smoke test) sử dụng 5 bản ghi Bronze: 4 thay đổi từ \path{products_inventory} và 1 sự kiện từ \path{user_events}. Mẫu được chọn nhỏ để có thể đối chiếu thủ công số dòng, operation, biến động tồn kho và chỉ số purchase.
+
+Quy trình kiểm thử gồm:
+
+\begin{enumerate}
+    \item xác nhận connector Debezium và task ở trạng thái running;
+    \item chạy Spark ở chế độ hữu hạn để ghi Bronze;
+    \item validate và inspect Bronze;
+    \item tải Bronze lên GCS, tạo BigQuery external table;
+    \item chạy 11 mô hình và 42 phép kiểm thử dbt trên local và BigQuery;
+    \item chạy hai DAG Airflow và kiểm tra toàn bộ task;
+    \item đối chiếu smoke metric Gold và bốn trang dashboard.
+\end{enumerate}
+
+Đây là trường hợp kiểm thử đường chính (happy path), không bao phủ tải cao, schema evolution hoặc sự cố giữa thời điểm ghi dữ liệu và commit checkpoint.
+
+\section{Kiểm thử tầng Bronze}
+
+Script Bronze kiểm tra các điều kiện sau: đọc được Parquet; tồn tại các cột bắt buộc; cột bắt buộc không null; operation thuộc \texttt{c/u/d/r}; \texttt{raw\_value} phân tích được trường \texttt{op}; operation tách riêng trùng với raw JSON; \texttt{source\_table} thuộc hai bảng cho phép; khóa topic--partition--offset không trùng.
+
+Kết quả trên mẫu:
+
+\begin{itemize}
+    \item tổng số dòng: 5, gồm 4 dòng tồn kho và 1 dòng hành vi;
+    \item operation không hợp lệ: 0;
+    \item lỗi phân tích raw JSON: 0;
+    \item khóa Kafka offset trùng: 0.
+\end{itemize}
+
+Kết quả này xác nhận bản ghi mẫu có đủ metadata và không vi phạm các bất biến Bronze đã cài đặt. Nó không xác nhận Kafka không bao giờ phát sinh đọc lại trong các kịch bản crash chưa thử nghiệm.
+
+\section{Kiểm thử mô hình Silver và Gold}
+
+Lệnh \texttt{dbt run} tạo 3 staging, 3 Silver và 5 Gold model. Lệnh \texttt{dbt test} thực thi 42 phép kiểm thử được khai báo trong schema. Cả DuckDB cục bộ và BigQuery đều ghi nhận 11/11 mô hình và 42/42 phép kiểm thử thành công.
+
+Smoke query trên \texttt{gold\_daily\_revenue} trả về giá trị doanh thu kiểm thử là 123.45 theo đơn vị tiền tệ của bộ dữ liệu, 1 purchase event và 1 purchasing session. Funnel cũng ghi nhận 1 purchase session. Do mẫu không chứa view/cart tương ứng, các chỉ số funnel còn lại bằng 0 hoặc không có tỷ lệ; đây là kết quả phù hợp với dữ liệu đầu vào, không phải kết luận về hành vi người dùng.
+
+Kết quả 42/42 chỉ có nghĩa mọi quy tắc đã khai báo đều đạt trên mẫu này. Nó không chứng minh dữ liệu đúng trong mọi tình huống hoặc tập quy tắc đã bao phủ mọi sai lệch có thể xảy ra.
+
+\section{Kết quả điều phối Airflow}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{airflow-local-e2e.png}
+        \caption{DAG local hoàn thành 4/4 tác vụ}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{airflow-gcp-e2e.png}
+        \caption{DAG GCP hoàn thành 5/5 tác vụ}
+    \end{subfigure}
+    \caption{Kết quả hai lần chạy end-to-end trên Airflow}
+    \label{fig:airflow-results}
+\end{figure}
+
+Hình \ref{fig:airflow-results} cho thấy toàn bộ task của hai DAG kết thúc ở trạng thái thành công. Kết quả kiểm chứng thứ tự và khả năng phối hợp của các script trong hai lần chạy cụ thể; chưa phải bằng chứng về độ ổn định qua nhiều chu kỳ lịch.
+
+\section{Kết quả trực quan hóa}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-overview.png}
+        \caption{Executive Overview}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-product-performance.png}
+        \caption{Product Performance}
+    \end{subfigure}
+    \caption{Kết quả dashboard tổng quan và sản phẩm}
+    \label{fig:dashboard-overview-product}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-funnel.png}
+        \caption{Funnel Analysis}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \includegraphics[width=\linewidth]{looker-dashboard-inventory.png}
+        \caption{Inventory Monitoring}
+    \end{subfigure}
+    \caption{Kết quả dashboard funnel và tồn kho}
+    \label{fig:dashboard-funnel-inventory}
+\end{figure}
+
+Các hình xác nhận Looker Studio kết nối được với bảng Gold và hiển thị đúng KPI của mẫu. Do số dòng nhỏ, mục tiêu của phần này là kiểm tra tích hợp và tính nhất quán, không phải phân tích thống kê.
+
+\section{Tổng hợp kết quả}
+
+\begin{longtable}{p{3.3cm}p{4.4cm}p{4.6cm}p{1.4cm}}
+\caption{Tổng hợp kết quả kiểm chứng ngày 13/07/2026}\label{tab:results}\\
+\toprule
+\textbf{Kiểm tra} & \textbf{Kỳ vọng} & \textbf{Kết quả quan sát} & \textbf{Đánh giá} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Kiểm tra} & \textbf{Kỳ vọng} & \textbf{Kết quả quan sát} & \textbf{Đánh giá} \\
+\midrule
+\endhead
+Debezium connector/task & Cả connector và task hoạt động. & Trạng thái \texttt{RUNNING}. & \yes\ Đạt \\
+Số dòng Bronze & Bằng tổng 5 thay đổi của kịch bản. & 5 dòng: 4 tồn kho, 1 hành vi. & \yes\ Đạt \\
+Operation Bronze & Tất cả thuộc \texttt{c/u/d/r}. & 0 operation không hợp lệ. & \yes\ Đạt \\
+Raw JSON & Mỗi dòng đọc được trường \texttt{op}. & 0 lỗi phân tích JSON. & \yes\ Đạt \\
+Khóa Kafka & Không trùng topic--partition--offset. & 0 khóa offset trùng. & \yes\ Đạt \\
+dbt local & Tạo đủ mô hình, toàn bộ quy tắc đạt. & 11/11 mô hình; 42/42 kiểm thử. & \yes\ Đạt \\
+dbt BigQuery & Tạo đủ mô hình, toàn bộ quy tắc đạt. & 11/11 mô hình; 42/42 kiểm thử. & \yes\ Đạt \\
+DAG local & Hoàn thành bốn task theo thứ tự. & 4/4 task thành công. & \yes\ Đạt \\
+DAG GCP & Hoàn thành năm task theo thứ tự. & 5/5 task thành công. & \yes\ Đạt \\
+Gold smoke metric & 1 purchase được cộng đúng một lần. & Doanh thu 123.45 theo đơn vị tiền tệ của bộ dữ liệu; 1 purchase event/session. & \yes\ Đạt \\
+\bottomrule
+\end{longtable}
+
+\section{Phạm vi của kết luận thực nghiệm}
+
+\begin{table}[H]
+\centering
+\caption{Ranh giới diễn giải kết quả}
+\label{tab:evidence-boundary}
+\begin{tabularx}{\textwidth}{X X}
+\toprule
+\textbf{Đã chứng minh} & \textbf{Chưa chứng minh} \\
+\midrule
+Đường dữ liệu end-to-end hoạt động trên mẫu POC. & Throughput khi xử lý tập dữ liệu lớn. \\
+Các quy tắc hiện có đạt trên local và BigQuery. & Dữ liệu đúng ngoài phạm vi các quy tắc đã khai báo. \\
+Không có offset trùng trong mẫu Bronze. & Exactly-once trong mọi kịch bản crash/chạy lại. \\
+Hai DAG thực thi đúng thứ tự trong lần chạy thử. & SLA, độ trễ p95/p99 hoặc failover production. \\
+Gold được bốn trang dashboard tiêu thụ. & KPI đã được phê duyệt cho vận hành kinh doanh thực tế. \\
+\bottomrule
+\end{tabularx}
+\end{table}

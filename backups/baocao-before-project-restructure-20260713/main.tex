@@ -1,0 +1,134 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{vietnamese}
+\setmainfont{TeX Gyre Termes}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=0.86]
+
+\usepackage{geometry}
+\geometry{left=3cm,right=2cm,top=2.5cm,bottom=2.5cm}
+\usepackage{graphicx}
+\graphicspath{{../outputs/}{../docs/images/}}
+\usepackage{float}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage[table]{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{setspace}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{pifont}
+
+\definecolor{navy}{HTML}{163A5F}
+\definecolor{lightblue}{HTML}{EAF2F8}
+\definecolor{lightgray}{HTML}{F3F4F6}
+\definecolor{success}{HTML}{1B7F5A}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=navy,
+    citecolor=navy,
+    urlcolor=navy,
+    pdftitle={Xây dựng hệ thống ETL dữ liệu thương mại điện tử},
+    pdfauthor={Đoàn Đình Bằng}
+}
+
+\onehalfspacing
+\setlength{\parindent}{1.2cm}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+
+\titleformat{\chapter}{\bfseries\Large\color{navy}}{Chương \thechapter.}{0.6em}{}
+\titleformat{\section}{\bfseries\large\color{navy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\bfseries\normalsize}{\thesubsection}{0.6em}{}
+
+\pagestyle{fancy}
+\setlength{\headheight}{15pt}
+\fancyhf{}
+\lhead{Báo cáo đồ án Ecom ETL}
+\rhead{Đoàn Đình Bằng}
+\cfoot{\thepage}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.8em,itemsep=2pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    columns=fullflexible,
+    backgroundcolor=\color{lightgray},
+    rulecolor=\color{gray},
+    xleftmargin=0.5em,
+    xrightmargin=0.5em,
+    aboveskip=0.8em,
+    belowskip=0.8em
+}
+
+\newcommand{\yes}{\textcolor{success}{\ding{51}}}
+\newcommand{\term}[1]{\textbf{#1}}
+\newcommand{\result}[1]{\colorbox{lightblue}{\parbox{0.90\linewidth}{#1}}}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    {\bfseries\Large TRƯỜNG ĐẠI HỌC BÁCH KHOA HÀ NỘI\par}
+    \vspace{0.3cm}
+    {\bfseries\large VIỆN CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG\par}
+    \vspace{2.2cm}
+    {\bfseries\Large BÁO CÁO ĐỒ ÁN\par}
+    \vspace{1.8cm}
+    {\bfseries\LARGE XÂY DỰNG HỆ THỐNG ETL DỮ LIỆU\par}
+    \vspace{0.25cm}
+    {\bfseries\LARGE THƯƠNG MẠI ĐIỆN TỬ\par}
+    \vspace{0.5cm}
+    {\Large Theo kiến trúc CDC và Medallion\par}
+    \vspace{2.2cm}
+    \begin{tabular}{>{\bfseries}l l}
+        Sinh viên thực hiện: & Đoàn Đình Bằng -- 20235662 \\
+        Giảng viên hướng dẫn: & Đàm Quang Tuấn \\
+    \end{tabular}
+    \vfill
+    {\large Hà Nội, 2026\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\input{chapters/00-tom-tat}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+\input{chapters/00-tu-viet-tat}
+
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/01-bai-toan}
+\input{chapters/02-nen-tang}
+\input{chapters/03-yeu-cau}
+\input{chapters/04-thiet-ke}
+\input{chapters/05-hien-thuc}
+\input{chapters/06-kiem-thu}
+\input{chapters/07-thao-luan}
+\input{chapters/08-ket-luan}
+\input{chapters/09-phu-luc}
+
+\nocite{*}
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,5 @@
+**
+!requirements-dev.txt
+!docker/
+!docker/airflow/
+!docker/airflow/Dockerfile

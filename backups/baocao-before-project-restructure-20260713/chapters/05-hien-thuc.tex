@@ -1,0 +1,89 @@
+\chapter{Cài đặt và hiện thực}
+
+\section{Môi trường triển khai}
+
+Máy phát triển sử dụng Windows và WSL2 Ubuntu. Docker Compose quản lý PostgreSQL, Kafka, Kafka Connect/Debezium và Airflow. Spark và các script chạy từ WSL. Tài nguyên cloud đặt tại vùng \texttt{asia-southeast1}.
+
+\begin{table}[H]
+\centering
+\caption{Tài nguyên chính của bản hiện thực}
+\begin{tabularx}{\textwidth}{p{4cm}X}
+\toprule
+\textbf{Tài nguyên} & \textbf{Giá trị} \\
+\midrule
+GCP project & \texttt{ecom-etl-499516} \\
+GCS bucket & \texttt{gs://ecom-etl-499516-ecom-bronze} \\
+BigQuery datasets & \texttt{bronze}, \texttt{silver}, \texttt{gold} \\
+Bronze cục bộ & \texttt{data/bronze/cdc\_events} \\
+Spark checkpoint & \texttt{checkpoints/spark} \\
+Topic Kafka & \path{ecom.public.user_events}; \newline
+              \path{ecom.public.products_inventory} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Nguồn dữ liệu và simulator}
+
+Dataset hành vi thương mại điện tử chứa các sự kiện \texttt{view}, \texttt{cart}, \texttt{purchase}. Python simulator đọc CSV theo lô nhỏ, ghi sự kiện vào PostgreSQL và cập nhật tồn kho. Checkpoint theo tệp giúp tiếp tục tại vị trí cũ sau khi dừng, tránh đọc lại tập dữ liệu nhiều GB.
+
+Hai bảng nguồn có trách nhiệm khác nhau: \path{user_events} biểu diễn hành vi; \path{products_inventory} biểu diễn trạng thái tồn kho được cập nhật. PostgreSQL bật \path{wal_level=logical} để Debezium đọc WAL.
+
+\section{Debezium và Kafka}
+
+Connector theo dõi hai bảng trong schema \texttt{public}. Mỗi bảng có topic riêng để schema và consumer logic rõ ràng. Debezium envelope giữ operation và dữ liệu trước/sau; Kafka bổ sung topic, partition và offset.
+
+Kafka chạy KRaft mode trong cấu hình một node, phù hợp POC. Cấu hình connector được tách thành payload tạo mới và payload cập nhật để phù hợp hai API Kafka Connect khác nhau.
+
+\section{Spark và tầng Bronze}
+
+Job \texttt{bronze\_streaming.py} đọc hai topic, phân tích Debezium JSON và ghi Parquet. Phép biến đổi ở đây cố ý tối thiểu: giữ raw JSON để truy vết, chỉ tách metadata cần cho kiểm tra và phân vùng.
+
+Luồng xử lý khái quát:
+
+\begin{lstlisting}
+Kafka event -> parse Debezium envelope
+-> attach source metadata
+-> validate operation and JSON
+-> write Parquet partition
+-> commit checkpoint
+\end{lstlisting}
+
+Script \texttt{validate\_bronze.py} kiểm tra operation không hợp lệ, lỗi parse và cặp partition/offset trùng. Script \texttt{inspect\_bronze.py} hỗ trợ xem mẫu và số lượng theo bảng.
+
+\section{GCS, BigQuery và dbt}
+
+File Parquet được tải lên GCS mà vẫn giữ cấu trúc partition. BigQuery Bronze là external table trỏ trực tiếp tới file này \cite{bigquery,gcs}. Cách làm giảm một lần sao chép dữ liệu trong POC, dù hệ thống sản xuất có thể cần bảng native để tối ưu hiệu năng.
+
+dbt quản lý đồ thị phụ thuộc SQL gồm 3 staging model, 3 Silver model và 5 Gold model, tổng cộng 11 model. Mỗi model có mô tả và test khai báo như \texttt{not\_null}, \texttt{unique}, \texttt{accepted\_values}, \texttt{relationships} \cite{dbt}.
+
+\begin{lstlisting}
+dbt debug
+dbt run
+dbt test
+\end{lstlisting}
+
+Cùng một logic dự án được chạy cục bộ bằng DuckDB và trên BigQuery thông qua adapter. Macro tương thích SQL cô lập khác biệt nhỏ giữa hai engine.
+
+\section{Airflow}
+
+Hai tệp DAG đóng gói các script đã kiểm chứng thành task có thứ tự, log, timeout và trạng thái. Mỗi DAG chỉ cho phép một run đồng thời và có timeout bốn giờ. Scheduler production và email cảnh báo được điều khiển bằng biến môi trường để cấu hình phát triển không vô tình tạo chi phí hoặc gửi thông báo.
+
+\section{Looker Studio}
+
+Dashboard gồm bốn trang: Executive Overview, Product Performance, Funnel Analysis và Inventory Monitoring. Mỗi trang đọc mô hình Gold chuyên biệt. Logic nghiệp vụ được đặt trong dbt, không lặp lại trong nhiều calculated field của dashboard; nhờ đó việc kiểm thử và thay đổi công thức tập trung tại một nơi.
+
+\section{Tổ chức mã nguồn}
+
+\begin{lstlisting}
+ecom-etl/
+  connectors/       # cau hinh Debezium
+  database/         # khoi tao PostgreSQL
+  spark_jobs/       # Spark streaming va validation
+  dbt_project/      # staging, Silver, Gold, tests
+  dags/             # hai DAG Airflow
+  scripts/          # van hanh local va GCP
+  docs/             # thiet ke, runbook, bang chung
+  data/, checkpoints/ # du lieu va trang thai runtime
+\end{lstlisting}
+
+Cấu trúc này phản ánh ranh giới trách nhiệm của kiến trúc, giúp người đọc tìm từ một hộp trong sơ đồ đến mã nguồn tương ứng.

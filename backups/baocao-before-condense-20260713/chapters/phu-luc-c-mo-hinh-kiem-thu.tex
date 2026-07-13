@@ -1,0 +1,60 @@
+\chapter{Danh sách mô hình và kiểm thử}
+
+\section{Danh sách mô hình dbt}
+
+\begin{longtable}{p{4.9cm}p{2cm}p{6.9cm}}
+\caption{Mười một mô hình dbt}\label{tab:dbt-model-list}\\
+\toprule
+\textbf{Mô hình} & \textbf{Dạng} & \textbf{Vai trò} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Mô hình} & \textbf{Dạng} & \textbf{Vai trò} \\
+\midrule
+\endhead
+\path{stg_bronze_cdc_events} & View & Chuẩn hóa metadata và timestamp Bronze. \\
+\path{stg_user_events} & View & Parse \texttt{after} của sự kiện người dùng. \\
+\path{stg_products_inventory_events} & View & Parse \texttt{before/after} của tồn kho. \\
+\path{silver_user_events} & Table & Sự kiện sạch, khử trùng theo \texttt{event\_id}. \\
+\path{silver_inventory_changes} & Table & Lịch sử thay đổi và delta tồn kho. \\
+\path{silver_products_inventory_current} & Table & Trạng thái tồn kho mới nhất theo sản phẩm. \\
+\path{gold_daily_events} & Table & Hoạt động theo ngày. \\
+\path{gold_daily_revenue} & Table & Purchase và doanh thu theo ngày. \\
+\path{gold_funnel_daily} & Table & Funnel theo phiên và ngày. \\
+\path{gold_product_performance} & Table & Hiệu suất theo sản phẩm. \\
+\path{gold_inventory_daily} & Table & Biến động tồn kho theo ngày. \\
+\bottomrule
+\end{longtable}
+
+\section{Phân bố 42 phép kiểm thử}
+
+\begin{table}[H]
+\centering
+\caption{Số phép kiểm thử theo mô hình}
+\label{tab:dbt-test-counts}
+\begin{tabularx}{\textwidth}{p{5.3cm}p{2cm}X}
+\toprule
+\textbf{Mô hình} & \textbf{Số lượng} & \textbf{Loại kiểm thử chính} \\
+\midrule
+\path{stg_bronze_cdc_events} & 8 & not-null; accepted values cho operation và bảng nguồn. \\
+\path{stg_user_events} & 6 & not-null; accepted values cho loại sự kiện. \\
+\path{stg_products_inventory_events} & 3 & not-null; accepted values cho operation. \\
+\path{silver_user_events} & 7 & not-null, unique; accepted values cho loại sự kiện. \\
+\path{silver_inventory_changes} & 3 & not-null; accepted values cho operation. \\
+\path{silver_products_inventory_current} & 3 & not-null và unique theo sản phẩm. \\
+\path{gold_daily_events} & 3 & ngày not-null/unique; tổng sự kiện not-null. \\
+\path{gold_daily_revenue} & 3 & ngày not-null/unique; doanh thu not-null. \\
+\path{gold_product_performance} & 2 & sản phẩm not-null/unique. \\
+\path{gold_funnel_daily} & 2 & ngày not-null/unique. \\
+\path{gold_inventory_daily} & 2 & ngày not-null/unique. \\
+\midrule
+\textbf{Tổng} & \textbf{42} & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Các phép kiểm thử trên là quy tắc thực tế trong ba tệp \texttt{schema.yml}. Chúng chưa bao gồm kiểm thử quan hệ tham chiếu, ngưỡng thống kê hoặc freshness; các nội dung này thuộc hướng phát triển.
+
+\section{Kiểm tra ngoài dbt}
+
+Ngoài 42 phép kiểm thử dbt, \texttt{validate\_bronze.py} kiểm tra schema vật lý, null, operation, raw JSON, bảng nguồn và khóa Kafka. \texttt{validate\_bigquery\_warehouse.sh} kiểm tra sự tồn tại của bảng, số dòng và smoke metric Gold. Các kiểm tra này không được cộng vào con số 42.

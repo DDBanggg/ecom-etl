@@ -19,7 +19,7 @@ from db_connect import get_db_connection
 
 DATA_DIR = PROJECT_ROOT / "data"
 
-CHECKPOINT_DIR = SCRIPT_DIR / "checkpoints"
+CHECKPOINT_DIR = PROJECT_ROOT / "checkpoints" / "simulator"
 CHECKPOINT_DIR.mkdir(exist_ok=True)
 
 load_dotenv(PROJECT_ROOT / ".env")
